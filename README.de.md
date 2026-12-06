@@ -36,7 +36,7 @@ Ein **Bring Your Own Game (BYOG)** Clean-Room Android-Port (`arm64-v8a`) für **
 
 ## Schnellstart (Endanwender — ohne PC-Skripte!)
 
-1. **APK herunterladen & installieren:** `Schedule1-Android-Lazy-0.3.0.apk` aus den [Releases](https://github.com/zwaetschge/schedule-1-android/releases) auf einem `arm64-v8a`-Gerät ab Android 10 (API 29+) mit Vulkan installieren.
+1. **APK herunterladen & installieren:** `Schedule1-Android-Lazy-0.4.0.apk` aus den [Releases](https://github.com/zwaetschge/schedule-1-android/releases) auf einem `arm64-v8a`-Gerät ab Android 10 (API 29+) mit Vulkan installieren.
 2. **Eigenen Steam-Ordner `Schedule I` kopieren** (oder als `.zip` packen) und aufs Smartphone/Handheld übertragen.
 3. **Schedule I Launcher öffnen**:
    - **Steam-Spieleordner öffnen („Schedule I“)** antippen und deinen Steam-Ordner wählen, **ODER**
@@ -44,6 +44,19 @@ Ein **Bring Your Own Game (BYOG)** Clean-Room Android-Port (`arm64-v8a`) für **
    - Der eingebaute native ARM64-Konverter (`libs1repack.so`) kompiliert alle 26.989 DXBC-Shader direkt auf dem Gerät zu Vulkan SPIR-V/SMOL-V, wendet die Android/URP-Patches an und erstellt automatisch `main.1.com.schedule1.recomp.obb`!
 4. *(Optional)* **ARM64 Lazy-JIT-Selbsttest starten** zum Prüfen von `DllMain` + `il2cpp_init` und Vorwärmen des JIT-Caches.
 5. **Schedule I starten (Vulkan)** antippen.
+
+## Multiplayer (LAN & eigener Relay-Server)
+
+- **Gleiches WLAN / LAN (Zero-Config):**
+  1. **Verbindungsmodus** auf **LAN (Gleiches WLAN)** lassen und pro Gerät einen Spielernamen wählen.
+  2. **Host:** Spiel starten und wie gewohnt eine Multiplayer-Lobby öffnen — das Gerät startet automatisch einen lokalen Hub (`:27060`) und sendet LAN-Beacons (`:27061`).
+  3. **Mitspieler:** Im Launcher **LAN- / Server-Lobbies suchen** tippen und direkt auf die gefundene Lobby tippen (oder die angezeigte LAN-IP des Hosts eingeben und **Direkt per IP:Port beitreten & starten** wählen).
+- **Internet / eigene Server-Instanz (wie Skyrim-Server):**
+  1. Den abhängigkeitsfreien Relay-Server auf deinem Server/VPS/NAS starten (siehe [server/README.md](server/README.md)):
+     ```bash
+     python3 server/s1_relay_server.py --host 0.0.0.0 --port 27060
+     ```
+  2. Im Launcher **Eigener Relay-Server** auswählen, `dein-server:27060` eintragen — Host startet die Lobby, Freunde treten per **LAN- / Server-Lobbies suchen** bei.
 
 ---
 

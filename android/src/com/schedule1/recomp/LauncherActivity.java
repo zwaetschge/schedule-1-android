@@ -2,40 +2,70 @@ package com.schedule1.recomp;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import java.io.BufferedInputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
  * Clean-room BYOG Android launcher for Schedule I (Cranelift ARM64 Lazy JIT / AOT).
- * Supports direct on-device import & Vulkan conversion of a raw Steam "Schedule I"
- * folder, a ZIP of the Steam folder, or a pre-built Android OBB.
- * Fully localized in English (default) and German (res/values-de/strings.xml).
+ * Features:
+ *  - Direct on-device import & Vulkan conversion of a raw Steam "Schedule I" folder or ZIP
+ *  - LAN (Zero-Config Wi-Fi) & Custom Relay Server multiplayer with live lobby browser
+ *  - Full English (default) & German localization (res/values-de/strings.xml)
  */
 public class LauncherActivity extends Activity {
     private static final int REQ_IMPORT_FOLDER = 1001;
     private static final int REQ_IMPORT_ZIP_OR_OBB = 1002;
+    private static final int DEFAULT_MP_PORT = 27060;
+    private static final int LAN_BEACON_PORT = 27061;
+    private static final String PREFS_NAME = "s1_launcher_prefs";
 
     private TextView statusView;
     private TextView progressTextView;
@@ -48,13 +78,50 @@ public class LauncherActivity extends Activity {
     private Button clearCacheBtn;
     private Button rescanBtn;
 
+    /* Multiplayer UI */
+    private EditText mpNameEdit;
+    private Spinner mpModeSpinner;
+    private TextView mpAddrLabel;
+    private EditText mpAddrEdit;
+    private Button mpScanBtn;
+    private Button mpDirectJoinBtn;
+    private LinearLayout mpLobbyListBox;
+    private TextView mpLobbyStatusText;
+
     private File gameRootDir;
     private boolean busy = false;
     private boolean lazyJitMode = true;
+    private SharedPreferences prefs;
+
+    private static final class DiscoveredLobby {
+        final long lobbyId;
+        final String hostName;
+        final String hostAddr;
+        final int port;
+        final int members;
+        final int maxMembers;
+        final boolean isRelay;
+
+        DiscoveredLobby(long lid, String name, String addr, int p, int mem, int maxM, boolean relay) {
+            this.lobbyId = lid;
+            this.hostName = name;
+            this.hostAddr = addr;
+            this.port = p;
+            this.members = mem;
+            this.maxMembers = maxM;
+            this.isRelay = relay;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (!prefs.contains("mp_name")) {
+            String rnd = String.format(Locale.US, "Player_%04X", new Random().nextInt(0x10000));
+            prefs.edit().putString("mp_name", rnd).apply();
+        }
 
         File ext = getExternalFilesDir(null);
         gameRootDir = new File(ext != null ? ext : getFilesDir(), "schedule1");
@@ -134,7 +201,7 @@ public class LauncherActivity extends Activity {
         btnCol.setPadding(0, dp(12), 0, 0);
 
         playBtn = makeButton(getString(R.string.btn_play), "#059669");
-        playBtn.setOnClickListener(v -> launchUnity());
+        playBtn.setOnClickListener(v -> launchUnity("", DEFAULT_MP_PORT, 0L));
         btnCol.addView(playBtn);
 
         importFolderBtn = makeButton(getString(R.string.btn_import_folder), "#2563EB");
@@ -145,9 +212,19 @@ public class LauncherActivity extends Activity {
         importZipObbBtn.setOnClickListener(v -> startZipOrObbPicker());
         btnCol.addView(importZipObbBtn);
 
+        root.addView(btnCol);
+
+        /* ---- Multiplayer Section (LAN / Custom Relay Server) ---- */
+        buildMultiplayerSection(root);
+
+        /* ---- Diagnostics & Cache Utilities ---- */
+        LinearLayout diagCol = new LinearLayout(this);
+        diagCol.setOrientation(LinearLayout.VERTICAL);
+        diagCol.setPadding(0, dp(12), 0, 0);
+
         selfTestBtn = makeButton(getString(R.string.btn_selftest), "#0F766E");
         selfTestBtn.setOnClickListener(v -> runSelfTestAsync());
-        btnCol.addView(selfTestBtn);
+        diagCol.addView(selfTestBtn);
 
         LinearLayout utilRow = new LinearLayout(this);
         utilRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -164,8 +241,8 @@ public class LauncherActivity extends Activity {
         rescanBtn.setOnClickListener(v -> refreshStatus());
         utilRow.addView(rescanBtn);
 
-        btnCol.addView(utilRow);
-        root.addView(btnCol);
+        diagCol.addView(utilRow);
+        root.addView(diagCol);
 
         logView = new TextView(this);
         logView.setTextColor(Color.parseColor("#CBD5E1"));
@@ -185,8 +262,358 @@ public class LauncherActivity extends Activity {
 
         refreshStatus();
         if (getIntent() != null && getIntent().getBooleanExtra("auto_launch", false) && playBtn.isEnabled()) {
-            launchUnity();
+            launchUnity("", DEFAULT_MP_PORT, 0L);
         }
+    }
+
+    private void buildMultiplayerSection(LinearLayout root) {
+        TextView mpHeading = new TextView(this);
+        mpHeading.setText(R.string.section_multiplayer);
+        mpHeading.setTextColor(Color.parseColor("#CBD5E1"));
+        mpHeading.setTextSize(13f);
+        mpHeading.setTypeface(Typeface.DEFAULT_BOLD);
+        mpHeading.setPadding(0, dp(18), 0, dp(6));
+        root.addView(mpHeading);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedRect("#131D26", "#233240", dp(10)));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        TextView nameLbl = makeFieldLabel(getString(R.string.mp_label_name));
+        card.addView(nameLbl);
+
+        mpNameEdit = makeEditText(prefs.getString("mp_name", "Player"), "");
+        card.addView(mpNameEdit);
+
+        TextView modeLbl = makeFieldLabel(getString(R.string.mp_label_mode));
+        card.addView(modeLbl);
+
+        mpModeSpinner = new Spinner(this);
+        String[] modeLabels = new String[]{
+            getString(R.string.mp_mode_lan),
+            getString(R.string.mp_mode_relay),
+            getString(R.string.mp_mode_offline)
+        };
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, modeLabels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        mpModeSpinner.setAdapter(adapter);
+        mpModeSpinner.setBackground(roundedRect("#1E293B", "#334155", dp(6)));
+        mpModeSpinner.setPadding(dp(8), dp(6), dp(8), dp(6));
+        int savedMode = prefs.getInt("mp_mode", Schedule1Bridge.MP_MODE_LAN);
+        int spinnerPos = (savedMode == Schedule1Bridge.MP_MODE_RELAY) ? 1
+            : (savedMode == Schedule1Bridge.MP_MODE_OFFLINE) ? 2 : 0;
+        mpModeSpinner.setSelection(spinnerPos);
+        card.addView(mpModeSpinner);
+
+        mpAddrLabel = makeFieldLabel(getString(R.string.mp_label_addr_lan));
+        card.addView(mpAddrLabel);
+
+        mpAddrEdit = makeEditText(prefs.getString("mp_addr", ""), getString(R.string.mp_hint_addr_lan));
+        card.addView(mpAddrEdit);
+
+        LinearLayout mpBtnRow = new LinearLayout(this);
+        mpBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = dp(10);
+        mpBtnRow.setLayoutParams(brLp);
+
+        mpScanBtn = makeRowButton(getString(R.string.mp_btn_scan), "#0284C7", 0, dp(6));
+        mpScanBtn.setOnClickListener(v -> scanLobbiesAsync());
+        mpBtnRow.addView(mpScanBtn);
+
+        mpDirectJoinBtn = makeRowButton(getString(R.string.mp_btn_direct_join), "#7C3AED", dp(6), 0);
+        mpDirectJoinBtn.setOnClickListener(v -> directJoinHost());
+        mpBtnRow.addView(mpDirectJoinBtn);
+
+        card.addView(mpBtnRow);
+
+        mpLobbyStatusText = new TextView(this);
+        mpLobbyStatusText.setTextColor(Color.parseColor("#94A3B8"));
+        mpLobbyStatusText.setTextSize(12f);
+        mpLobbyStatusText.setPadding(0, dp(8), 0, 0);
+        mpLobbyStatusText.setVisibility(View.GONE);
+        card.addView(mpLobbyStatusText);
+
+        mpLobbyListBox = new LinearLayout(this);
+        mpLobbyListBox.setOrientation(LinearLayout.VERTICAL);
+        mpLobbyListBox.setPadding(0, dp(6), 0, 0);
+        card.addView(mpLobbyListBox);
+
+        mpModeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (view instanceof TextView) {
+                    ((TextView) view).setTextColor(Color.WHITE);
+                }
+                updateMultiplayerModeUi(pos);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        updateMultiplayerModeUi(spinnerPos);
+
+        root.addView(card);
+    }
+
+    private void updateMultiplayerModeUi(int spinnerPos) {
+        boolean isOffline = (spinnerPos == 2);
+        boolean isRelay = (spinnerPos == 1);
+        mpAddrLabel.setVisibility(isOffline ? View.GONE : View.VISIBLE);
+        mpAddrEdit.setVisibility(isOffline ? View.GONE : View.VISIBLE);
+        mpScanBtn.setVisibility(isOffline ? View.GONE : View.VISIBLE);
+        mpDirectJoinBtn.setVisibility(spinnerPos == 0 ? View.VISIBLE : View.GONE);
+        if (isRelay) {
+            mpAddrLabel.setText(R.string.mp_label_addr_relay);
+            mpAddrEdit.setHint(R.string.mp_hint_addr_relay);
+        } else {
+            mpAddrLabel.setText(R.string.mp_label_addr_lan);
+            mpAddrEdit.setHint(R.string.mp_hint_addr_lan);
+        }
+    }
+
+    private int getSelectedMpMode() {
+        int pos = mpModeSpinner.getSelectedItemPosition();
+        if (pos == 1) return Schedule1Bridge.MP_MODE_RELAY;
+        if (pos == 2) return Schedule1Bridge.MP_MODE_OFFLINE;
+        return Schedule1Bridge.MP_MODE_LAN;
+    }
+
+    private void saveMpPrefs() {
+        String name = mpNameEdit.getText().toString().trim();
+        if (name.isEmpty()) name = "Player";
+        String addr = mpAddrEdit.getText().toString().trim();
+        prefs.edit()
+            .putString("mp_name", name)
+            .putInt("mp_mode", getSelectedMpMode())
+            .putString("mp_addr", addr)
+            .apply();
+    }
+
+    private static String[] parseHostPort(String raw, int defaultPort) {
+        String s = (raw == null) ? "" : raw.trim();
+        if (s.isEmpty()) return new String[]{"", String.valueOf(defaultPort)};
+        int colon = s.lastIndexOf(':');
+        if (colon > 0 && colon + 1 < s.length()) {
+            try {
+                int p = Integer.parseInt(s.substring(colon + 1).trim());
+                if (p > 0 && p <= 65535) {
+                    return new String[]{s.substring(0, colon).trim(), String.valueOf(p)};
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        return new String[]{s, String.valueOf(defaultPort)};
+    }
+
+    private static String getDeviceLanIp() {
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (nif.isLoopback() || !nif.isUp()) continue;
+                for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                        String ip = addr.getHostAddress();
+                        if (ip != null && (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172."))) {
+                            return ip;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "127.0.0.1";
+    }
+
+    private void directJoinHost() {
+        saveMpPrefs();
+        String[] hp = parseHostPort(mpAddrEdit.getText().toString(), DEFAULT_MP_PORT);
+        if (hp[0].isEmpty()) {
+            mpLobbyStatusText.setVisibility(View.VISIBLE);
+            mpLobbyStatusText.setText(R.string.mp_need_host_ip);
+            return;
+        }
+        if (!playBtn.isEnabled()) return;
+        launchUnity(hp[0], Integer.parseInt(hp[1]), 0L);
+    }
+
+    private void scanLobbiesAsync() {
+        saveMpPrefs();
+        final int mode = getSelectedMpMode();
+        final String addrStr = mpAddrEdit.getText().toString().trim();
+        if (mode == Schedule1Bridge.MP_MODE_RELAY && addrStr.isEmpty()) {
+            mpLobbyStatusText.setVisibility(View.VISIBLE);
+            mpLobbyStatusText.setText(R.string.mp_need_server);
+            return;
+        }
+
+        mpScanBtn.setEnabled(false);
+        mpLobbyListBox.removeAllViews();
+        mpLobbyStatusText.setVisibility(View.VISIBLE);
+        mpLobbyStatusText.setText(R.string.mp_scanning);
+
+        new Thread(() -> {
+            List<DiscoveredLobby> found = new ArrayList<>();
+            String error = null;
+            try {
+                if (mode == Schedule1Bridge.MP_MODE_RELAY) {
+                    String[] hp = parseHostPort(addrStr, DEFAULT_MP_PORT);
+                    queryTcpLobbyList(hp[0], Integer.parseInt(hp[1]), true, found);
+                } else {
+                    // LAN Mode: listen on UDP 27061 for S1LN beacons + optional direct TCP probe
+                    Map<Long, DiscoveredLobby> dedup = new LinkedHashMap<>();
+                    WifiManager.MulticastLock mlock = null;
+                    try {
+                        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                        if (wm != null) {
+                            mlock = wm.createMulticastLock("s1_lan_scan");
+                            mlock.setReferenceCounted(false);
+                            mlock.acquire();
+                        }
+                        try (DatagramSocket ds = new DatagramSocket(null)) {
+                            ds.setReuseAddress(true);
+                            ds.setBroadcast(true);
+                            ds.bind(new InetSocketAddress(LAN_BEACON_PORT));
+                            ds.setSoTimeout(400);
+                            byte[] pktBuf = new byte[256];
+                            long deadline = System.currentTimeMillis() + 2200L;
+                            while (System.currentTimeMillis() < deadline) {
+                                DatagramPacket dp = new DatagramPacket(pktBuf, pktBuf.length);
+                                try {
+                                    ds.receive(dp);
+                                    if (dp.getLength() >= 28 &&
+                                        pktBuf[0] == 'S' && pktBuf[1] == '1' && pktBuf[2] == 'L' && pktBuf[3] == 'N') {
+                                        ByteBuffer bb = ByteBuffer.wrap(pktBuf, 4, dp.getLength() - 4)
+                                            .order(ByteOrder.LITTLE_ENDIAN);
+                                        long lid = bb.getLong();
+                                        bb.getLong(); // owner_id
+                                        int tcpPort = bb.getShort() & 0xFFFF;
+                                        int mem = bb.getShort() & 0xFFFF;
+                                        int maxM = bb.getShort() & 0xFFFF;
+                                        int nlen = bb.getShort() & 0xFFFF;
+                                        String hname = "Host";
+                                        if (nlen > 0 && nlen <= bb.remaining()) {
+                                            byte[] nb = new byte[nlen];
+                                            bb.get(nb);
+                                            hname = new String(nb, StandardCharsets.UTF_8);
+                                        }
+                                        String ip = dp.getAddress().getHostAddress();
+                                        dedup.put(lid, new DiscoveredLobby(lid, hname, ip, tcpPort, mem, maxM, false));
+                                    }
+                                } catch (java.net.SocketTimeoutException ignored) {}
+                            }
+                        }
+                    } finally {
+                        if (mlock != null && mlock.isHeld()) mlock.release();
+                    }
+                    found.addAll(dedup.values());
+                    if (!addrStr.isEmpty()) {
+                        String[] hp = parseHostPort(addrStr, DEFAULT_MP_PORT);
+                        try {
+                            queryTcpLobbyList(hp[0], Integer.parseInt(hp[1]), false, found);
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            } catch (Throwable t) {
+                error = String.valueOf(t.getMessage());
+            }
+
+            final String finalErr = error;
+            runOnUiThread(() -> {
+                mpScanBtn.setEnabled(true);
+                mpLobbyListBox.removeAllViews();
+                if (finalErr != null && found.isEmpty()) {
+                    mpLobbyStatusText.setText(getString(R.string.mp_scan_error, finalErr));
+                    return;
+                }
+                if (found.isEmpty()) {
+                    mpLobbyStatusText.setText(R.string.mp_no_lobbies);
+                    return;
+                }
+                mpLobbyStatusText.setVisibility(View.GONE);
+                for (DiscoveredLobby lob : found) {
+                    String endpoint = lob.hostAddr + ":" + lob.port;
+                    String label = getString(R.string.mp_lobby_found_btn, lob.hostName, lob.members, lob.maxMembers, endpoint);
+                    Button jb = makeButton(label, "#15803D");
+                    jb.setEnabled(playBtn.isEnabled());
+                    jb.setOnClickListener(v -> {
+                        if (lob.isRelay) {
+                            launchUnity("", lob.port, lob.lobbyId);
+                        } else {
+                            launchUnity(lob.hostAddr, lob.port, lob.lobbyId);
+                        }
+                    });
+                    mpLobbyListBox.addView(jb);
+                }
+            });
+        }).start();
+    }
+
+    private static void queryTcpLobbyList(String host, int port, boolean isRelay, List<DiscoveredLobby> out) throws Exception {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(host, port), 2500);
+            s.setSoTimeout(2500);
+            OutputStream os = s.getOutputStream();
+            // Send MSG_LOBBY_LIST_REQ (0x12) with 0 payload bytes
+            os.write(new byte[]{0, 0, 0, 0, 0x12});
+            os.flush();
+
+            DataInputStream dis = new DataInputStream(s.getInputStream());
+            byte[] hdr = new byte[5];
+            dis.readFully(hdr);
+            int plen = ByteBuffer.wrap(hdr, 0, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+            int mtype = hdr[4] & 0xFF;
+            if (mtype != 0x13 || plen < 2 || plen > 1024 * 1024) return;
+            byte[] payload = new byte[plen];
+            dis.readFully(payload);
+
+            ByteBuffer bb = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN);
+            int cnt = bb.getShort() & 0xFFFF;
+            for (int i = 0; i < cnt && bb.remaining() >= 22; ++i) {
+                long lid = bb.getLong();
+                bb.getLong(); // owner_id
+                int mem = bb.getShort() & 0xFFFF;
+                int maxM = bb.getShort() & 0xFFFF;
+                int nlen = bb.getShort() & 0xFFFF;
+                if (nlen > bb.remaining()) break;
+                byte[] nb = new byte[nlen];
+                bb.get(nb);
+                String oname = new String(nb, StandardCharsets.UTF_8);
+                if (bb.remaining() >= 2) {
+                    int kvc = bb.getShort() & 0xFFFF;
+                    for (int k = 0; k < kvc && bb.remaining() >= 2; ++k) {
+                        int kl = bb.getShort() & 0xFFFF;
+                        if (kl > bb.remaining()) break;
+                        bb.position(bb.position() + kl);
+                        if (bb.remaining() < 2) break;
+                        int vl = bb.getShort() & 0xFFFF;
+                        if (vl > bb.remaining()) break;
+                        bb.position(bb.position() + vl);
+                    }
+                }
+                out.add(new DiscoveredLobby(lid, oname, host, port, mem, maxM, isRelay));
+            }
+        }
+    }
+
+    private TextView makeFieldLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#94A3B8"));
+        tv.setTextSize(12f);
+        tv.setPadding(0, dp(8), 0, dp(4));
+        return tv;
+    }
+
+    private EditText makeEditText(String value, String hint) {
+        EditText et = new EditText(this);
+        et.setText(value);
+        et.setHint(hint);
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.parseColor("#64748B"));
+        et.setTextSize(13.5f);
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setBackground(roundedRect("#1E293B", "#334155", dp(6)));
+        et.setPadding(dp(10), dp(8), dp(10), dp(8));
+        return et;
     }
 
     private int dp(int v) {
@@ -256,6 +683,8 @@ public class LauncherActivity extends Activity {
         importZipObbBtn.setEnabled(!isBusy);
         clearCacheBtn.setEnabled(!isBusy);
         rescanBtn.setEnabled(!isBusy);
+        if (mpScanBtn != null) mpScanBtn.setEnabled(!isBusy);
+        if (mpDirectJoinBtn != null) mpDirectJoinBtn.setEnabled(!isBusy);
         if (isBusy) {
             playBtn.setEnabled(false);
             selfTestBtn.setEnabled(false);
@@ -347,7 +776,7 @@ public class LauncherActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append(getString(R.string.label_runtime)).append(": ").append(modeText).append('\n');
         sb.append("  ").append(buildInfo).append("\n\n");
-        sb.append(getString(R.string.label_obb_path)).append(":\n  ").append(mainObb.getAbsolutePath()).append("\n\n");
+        sb.append(getString(R.string.label_lan_ip)).append(": ").append(getDeviceLanIp()).append(":").append(DEFAULT_MP_PORT).append('\n');
         sb.append(getString(R.string.label_obb_file)).append(": ").append(obbVal).append('\n');
         sb.append(getString(R.string.label_game_assembly)).append(": ").append(gaVal).append('\n');
         sb.append(getString(R.string.label_metadata)).append(": ").append(metaVal).append('\n');
@@ -362,6 +791,7 @@ public class LauncherActivity extends Activity {
             selfTestBtn.setEnabled(hasGa && hasMeta);
             clearCacheBtn.setVisibility(lazyJitMode ? View.VISIBLE : View.GONE);
             clearCacheBtn.setEnabled(cacheFiles > 0);
+            if (mpDirectJoinBtn != null) mpDirectJoinBtn.setEnabled(ready);
         }
     }
 
@@ -449,10 +879,6 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    /**
-     * Auto-detects whether the chosen archive is a pre-built Android OBB (contains unity_obb_guid)
-     * or a ZIP of the PC/Steam "Schedule I" folder, and handles both seamlessly.
-     */
     private void importZipOrObbAsync(Uri uri) {
         setBusy(true);
         showProgress(getString(R.string.progress_detecting_archive), 0, true);
@@ -564,10 +990,6 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    /**
-     * Normalizes an arbitrary ZIP entry path from a Steam Schedule I zip into a clean relative path
-     * under stageDir: either "GameAssembly.dll" or "Schedule I_Data/...". Returns null to skip.
-     */
     private static String normalizeSteamZipEntry(String rawName) {
         String n = rawName.replace('\\', '/');
         while (n.startsWith("/")) n = n.substring(1);
@@ -587,7 +1009,6 @@ public class LauncherActivity extends Activity {
         if (base.equalsIgnoreCase("GameAssembly.dll")) {
             return "GameAssembly.dll";
         }
-        // Support ZIPs created directly from inside Schedule I_Data/
         if (lower.startsWith("plugins/")) return null;
         if (base.equalsIgnoreCase("globalgamemanagers") || base.equalsIgnoreCase("globalgamemanagers.assets") ||
             base.startsWith("level") || base.startsWith("sharedassets") || base.startsWith("resources.") ||
@@ -654,7 +1075,6 @@ public class LauncherActivity extends Activity {
                 String dataDirId = findChildDocumentId(treeUri, rootDocId, "Schedule I_Data");
 
                 if (dataDirId == null) {
-                    // Maybe the user picked the parent folder containing "Schedule I/"
                     String subGame = findChildDocumentId(treeUri, rootDocId, "Schedule I");
                     if (subGame != null) {
                         String subData = findChildDocumentId(treeUri, subGame, "Schedule I_Data");
@@ -665,7 +1085,6 @@ public class LauncherActivity extends Activity {
                     }
                 }
                 if (dataDirId == null) {
-                    // Maybe the user picked "Schedule I_Data" directly
                     if (findChildDocumentId(treeUri, rootDocId, "globalgamemanagers") != null) {
                         dataDirId = rootDocId;
                     }
@@ -674,16 +1093,14 @@ public class LauncherActivity extends Activity {
                     throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
                 }
 
-                long[] stats = new long[]{0L, System.nanoTime(), System.nanoTime()}; // copied, startNs, lastUiNs
+                long[] stats = new long[]{0L, System.nanoTime(), System.nanoTime()};
                 byte[] buf = new byte[256 * 1024];
 
-                // Copy GameAssembly.dll if present in gameDirId
                 String gaId = findChildDocumentId(treeUri, gameDirId, "GameAssembly.dll");
                 if (gaId != null) {
                     copySafFile(treeUri, gaId, new File(stageDir, "GameAssembly.dll"), "GameAssembly.dll", buf, stats);
                 }
 
-                // Recursively copy Schedule I_Data/ (skipping Plugins/)
                 File stagedData = new File(stageDir, "Schedule I_Data");
                 copySafTreeRecursive(treeUri, dataDirId, stagedData, true, buf, stats);
 
@@ -822,10 +1239,30 @@ public class LauncherActivity extends Activity {
         }).start();
     }
 
-    private void launchUnity() {
+    private void launchUnity(String directJoinHost, int directJoinPort, long joinLobbyId) {
+        saveMpPrefs();
+        int mode = getSelectedMpMode();
+        String playerName = mpNameEdit.getText().toString().trim();
+        if (playerName.isEmpty()) playerName = "Player";
+        String[] addrHp = parseHostPort(mpAddrEdit.getText().toString(), DEFAULT_MP_PORT);
+
         Intent i = new Intent(this, Schedule1UnityActivity.class);
         i.putExtra("s1_dll", getGameAssemblyFile().getAbsolutePath());
         i.putExtra("s1_data", getGameDataDir().getAbsolutePath());
+        i.putExtra("s1_mp_mode", mode);
+        i.putExtra("s1_mp_name", playerName);
+        if (mode == Schedule1Bridge.MP_MODE_RELAY) {
+            i.putExtra("s1_mp_relay_host", addrHp[0]);
+            i.putExtra("s1_mp_relay_port", Integer.parseInt(addrHp[1]));
+            i.putExtra("s1_mp_join_host", "");
+            i.putExtra("s1_mp_join_port", Integer.parseInt(addrHp[1]));
+        } else {
+            i.putExtra("s1_mp_relay_host", "");
+            i.putExtra("s1_mp_relay_port", DEFAULT_MP_PORT);
+            i.putExtra("s1_mp_join_host", directJoinHost != null ? directJoinHost : "");
+            i.putExtra("s1_mp_join_port", directJoinPort > 0 ? directJoinPort : DEFAULT_MP_PORT);
+        }
+        i.putExtra("s1_mp_join_lobby", joinLobbyId);
         startActivity(i);
     }
 }

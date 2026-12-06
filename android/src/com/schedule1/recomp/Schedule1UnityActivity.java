@@ -255,6 +255,24 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
     protected void onCreate(Bundle savedInstanceState) {
         String dll = getIntent().getStringExtra("s1_dll");
         String data = getIntent().getStringExtra("s1_data");
+        int mpMode = getIntent().getIntExtra("s1_mp_mode", Schedule1Bridge.MP_MODE_LAN);
+        String mpName = getIntent().getStringExtra("s1_mp_name");
+        String mpRelayHost = getIntent().getStringExtra("s1_mp_relay_host");
+        int mpRelayPort = getIntent().getIntExtra("s1_mp_relay_port", 27060);
+        String mpJoinHost = getIntent().getStringExtra("s1_mp_join_host");
+        int mpJoinPort = getIntent().getIntExtra("s1_mp_join_port", 27060);
+        long mpJoinLobby = getIntent().getLongExtra("s1_mp_join_lobby", 0L);
+
+        Schedule1Bridge.nativeConfigureMultiplayer(
+            mpMode,
+            mpName != null ? mpName : "Player",
+            mpRelayHost != null ? mpRelayHost : "",
+            mpRelayPort,
+            mpJoinHost != null ? mpJoinHost : "",
+            mpJoinPort,
+            mpJoinLobby
+        );
+
         if (dll != null && data != null) {
             ensureStreamingAssetsExtracted(data);
             Schedule1Bridge.nativeConfigure(dll, data);
@@ -278,8 +296,9 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
     protected void onDestroy() {
         try {
             Schedule1Bridge.nativeFlushJitCache();
+            Schedule1Bridge.nativeShutdownMultiplayer();
         } catch (Throwable t) {
-            Log.w(TAG, "nativeFlushJitCache onDestroy failed: " + t);
+            Log.w(TAG, "cleanup onDestroy failed: " + t);
         }
         super.onDestroy();
     }

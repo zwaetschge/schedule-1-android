@@ -1114,6 +1114,36 @@ Java_com_schedule1_recomp_Schedule1Bridge_nativeFlushJitCache(JNIEnv *env, jclas
 #endif
 }
 
+JNIEXPORT void JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeConfigureMultiplayer(
+    JNIEnv *env, jclass cls,
+    jint mode, jstring j_name,
+    jstring j_relay_host, jint relay_port,
+    jstring j_join_host, jint join_port, jlong join_lobby_id) {
+    (void)cls;
+    const char *name = j_name ? (*env)->GetStringUTFChars(env, j_name, NULL) : "";
+    const char *rhost = j_relay_host ? (*env)->GetStringUTFChars(env, j_relay_host, NULL) : "";
+    const char *jhost = j_join_host ? (*env)->GetStringUTFChars(env, j_join_host, NULL) : "";
+    s1_steam_configure((int)mode, name, rhost, (int)relay_port, jhost, (int)join_port, (uint64_t)join_lobby_id);
+    if (j_name) (*env)->ReleaseStringUTFChars(env, j_name, name);
+    if (j_relay_host) (*env)->ReleaseStringUTFChars(env, j_relay_host, rhost);
+    if (j_join_host) (*env)->ReleaseStringUTFChars(env, j_join_host, jhost);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeGetMultiplayerStatus(JNIEnv *env, jclass cls) {
+    (void)cls;
+    char buf[256] = {};
+    s1_steam_get_status(buf, sizeof(buf));
+    return (*env)->NewStringUTF(env, buf);
+}
+
+JNIEXPORT void JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeShutdownMultiplayer(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    s1_steam_shutdown_net();
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_schedule1_recomp_Schedule1Bridge_nativeRunBootSelfTest(
     JNIEnv *env, jclass cls, jstring j_dll, jstring j_data) {

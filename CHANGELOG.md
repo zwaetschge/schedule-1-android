@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — LAN & Custom Relay Server Multiplayer (2026-12-06)
+- **Clean-Room LAN & Relay Steamworks Multiplayer (`runtime/s1_steam_shim.c`)**:
+  - Full `Steamworks.NET` 20+ Flat C API + `ManualDispatch` + `ISteamMatchmaking` (Lobbies, KV Data, Chat Messages, Members) + `ISteamNetworkingSockets` (`FishySteamworks` P2P virtual sockets & poll groups).
+  - **LAN Mode (Zero-Config Same Wi-Fi):** Hosting a lobby in-game automatically opens an embedded local TCP hub (`:27060`) + broadcasts UDP discovery beacons (`:27061`). Friends on the same network see the lobby directly in the launcher and join with one tap (or via direct `IP:Port`).
+  - **Custom Relay Server Mode (`server/s1_relay_server.py` + `server/Dockerfile`):** Zero-dependency Python 3 `asyncio` lobby & P2P relay server — works across the Internet, mobile networks, and NAT/CGNAT with a single outbound TCP connection per player.
+  - Verified end-to-end across two separate OS processes (`tests/test_mp_e2e.c`) for BOTH LAN Direct and Dedicated Relay Server modes (Lobby creation/join, KV data sync, lobby chat, bidirectional FishySteamworks P2P packets).
+- **Bilingual Multiplayer Launcher UI (EN/DE)**:
+  - Player name, connection mode (`LAN` / `Custom Relay Server` / `Offline`), device LAN IP display, live **Scan LAN / Server Lobbies** browser, and one-tap **Direct Join IP:Port & Play**.
+
 ## 0.3.0 — Direct On-Device Steam Folder & ZIP Importer (2026-12-06)
 - **Zero-PC-Setup On-Device Converter (`repacker/` → `libs1repack.so`, ARM64 16-KB aligned)**:
   - Open your raw Steam `"Schedule I"` game folder **or** a `.zip` of it directly in the Android Lazy Launcher — no Python or PC repacking script needed!

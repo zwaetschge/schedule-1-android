@@ -36,7 +36,7 @@ A **Bring Your Own Game (BYOG)** clean-room Android (`arm64-v8a`) compatibility 
 
 ## Quick Start (End User — Zero PC Tools Required!)
 
-1. **Download & install** `Schedule1-Android-Lazy-0.3.0.apk` from [Releases](https://github.com/zwaetschge/schedule-1-android/releases) on an `arm64-v8a` Android 10+ (API 29+) device with Vulkan support.
+1. **Download & install** `Schedule1-Android-Lazy-0.4.0.apk` from [Releases](https://github.com/zwaetschge/schedule-1-android/releases) on an `arm64-v8a` Android 10+ (API 29+) device with Vulkan support.
 2. **Copy your own legally owned Steam `Schedule I` folder** (or a `.zip` of it) onto your phone.
 3. **Open the Schedule I Launcher**:
    - Tap **Import Steam Game Folder ("Schedule I")** and select your copied Steam folder, **OR**
@@ -44,6 +44,19 @@ A **Bring Your Own Game (BYOG)** clean-room Android (`arm64-v8a`) compatibility 
    - The built-in native ARM64 converter (`libs1repack.so`) automatically compiles all 26,989 DXBC shaders to Vulkan SPIR-V/SMOL-V, applies Android Vulkan/URP patches, and builds `main.1.com.schedule1.recomp.obb` directly on your device!
 4. *(Optional)* Tap **Run ARM64 Lazy JIT Self-Test** to verify `DllMain` + `il2cpp_init` and warm the JIT cache.
 5. Tap **Play Schedule I (Vulkan)**.
+
+## Multiplayer (LAN & Custom Relay Server)
+
+- **Same Wi-Fi / LAN (Zero-Config):**
+  1. Leave **Connection mode** on **LAN (Same Wi-Fi)** and pick a player name on each device.
+  2. **Host:** Launch the game and create/load a multiplayer lobby as usual — your device automatically starts a local hub (`:27060`) and broadcasts a LAN beacon (`:27061`).
+  3. **Friends:** Tap **Scan LAN / Server Lobbies** in the launcher and tap the discovered lobby (or type the host's LAN IP shown in the launcher and tap **Direct Join IP:Port & Play**).
+- **Internet / Cross-Network (Own Relay Server):**
+  1. Run the zero-dependency relay server on any Linux host/VPS/NAS (see [server/README.md](server/README.md)):
+     ```bash
+     python3 server/s1_relay_server.py --host 0.0.0.0 --port 27060
+     ```
+  2. Select **Custom Relay Server** in the launcher, enter `your-server:27060`, host as usual, and friends join via **Scan LAN / Server Lobbies**.
 
 ---
 

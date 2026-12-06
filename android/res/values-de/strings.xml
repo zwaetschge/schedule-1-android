@@ -16,6 +16,7 @@
     <string name="label_game_assembly">GameAssembly.dll</string>
     <string name="label_metadata">global-metadata.dat</string>
     <string name="label_jit_cache">JIT-Festplattencache</string>
+    <string name="label_lan_ip">Dieses Gerät (LAN)</string>
     <string name="label_state">Status</string>
 
     <string name="value_missing">FEHLT</string>
@@ -29,6 +30,25 @@
     <string name="state_ready">SPIELBEREIT (Vulkan ARM64)</string>
     <string name="state_missing_obb">Wähle deinen Steam-Ordner „Schedule I“ oder eine ZIP-Datei davon zum Installieren</string>
     <string name="state_missing_runtime">OBB gefunden, aber GameAssembly.dll / global-metadata.dat fehlen — bitte Steam-Ordner oder ZIP erneut importieren</string>
+
+    <string name="section_multiplayer">Multiplayer (LAN / Eigener Relay-Server)</string>
+    <string name="mp_label_name">Spielername</string>
+    <string name="mp_label_mode">Verbindungsmodus</string>
+    <string name="mp_mode_lan">LAN (Gleiches WLAN — Hosten oder Beitreten)</string>
+    <string name="mp_mode_relay">Eigener Relay-Server (Internet / Heimserver)</string>
+    <string name="mp_mode_offline">Offline (Einzelspieler)</string>
+    <string name="mp_label_addr_lan">Direkte LAN-Host IP:Port (optional für manuellen Beitritt)</string>
+    <string name="mp_label_addr_relay">Relay-Server-Adresse (host:port)</string>
+    <string name="mp_hint_addr_lan">z. B. 198.51.100.10:27060 (leer lassen zum Hosten oder Scannen)</string>
+    <string name="mp_hint_addr_relay">z. B. meinserver.de:27060</string>
+    <string name="mp_btn_scan">LAN- / Server-Lobbies suchen</string>
+    <string name="mp_btn_direct_join">Direkt per IP:Port beitreten &amp; starten</string>
+    <string name="mp_scanning">Suche nach aktiven Lobbies…</string>
+    <string name="mp_no_lobbies">Keine aktiven Lobbies gefunden. Starte das Spiel zum Hosten oder prüfe die Server-Adresse.</string>
+    <string name="mp_need_server">Bitte zuerst deine Relay-Server-Adresse (host:port) eingeben.</string>
+    <string name="mp_need_host_ip">Bitte zuerst eine LAN-Host-IP:Port eingeben.</string>
+    <string name="mp_lobby_found_btn">Beitreten: %1$s (%2$d/%3$d) — %4$s</string>
+    <string name="mp_scan_error">Lobby-Suche fehlgeschlagen: %1$s</string>
 
     <string name="btn_play">Schedule I starten (Vulkan)</string>
     <string name="btn_import_folder">Steam-Spieleordner öffnen („Schedule I“)</string>

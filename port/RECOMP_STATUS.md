@@ -20,10 +20,11 @@ Verified against a legitimate PC copy of Schedule I (`GameAssembly.dll`, 64 MiB,
 | Run 1 | Cold Lazy JIT | 1,247 | 0 | 2.1 MiB (`2,130,263 B`) | `DllMain rc=0`, `il2cpp_init rc=0`, 111 managed assemblies (`Assembly-CSharp.dll`, `Unity.InputSystem.dll`, `FishNet.Runtime.dll`, ...) | **2.29 s** |
 | Run 2 | Warm Cache Reload | **0** | **1,247** | 2.1 MiB | `DllMain rc=0`, `il2cpp_init rc=0`, 111 managed assemblies | **0.95 s** |
 
-### 3. Clean-Room ARM64 Lazy JIT + On-Device Steam Repacker APK (`out/Schedule1-Android-Lazy-0.3.0.apk`)
+### 3. Clean-Room ARM64 Lazy JIT + On-Device Steam Repacker + LAN/Relay Multiplayer APK (`out/Schedule1-Android-Lazy-0.4.0.apk`)
 - **Single APK Size**: **~33 MiB** (replaces ~1.2 GB across 3 split static-AOT APKs, zero PC scripts required).
-- **Native `libil2cpp.so` (`arm64-v8a`)**: **6.0 MiB** stripped, **241** dynamic `il2cpp_*` exports + **6** `Schedule1Bridge` JNI exports, 16-KB aligned (`0x4000`).
+- **Native `libil2cpp.so` (`arm64-v8a`)**: **~6.1 MiB** stripped, **241** dynamic `il2cpp_*` exports + **9** `Schedule1Bridge` JNI exports (incl. LAN & Relay Multiplayer), 16-KB aligned (`0x4000`).
 - **Native `libs1repack.so` (`arm64-v8a`)**: **1.8 MiB** stripped, 16-KB aligned (`0x4000`) — converts a raw 6.3 GiB Steam `Schedule I` folder or `.zip` directly on-device (**26,989 / 26,989** DXBC→Vulkan SPIR-V→SMOL-V shaders + Android/URP patches + `UnityFS v6` LZ4HC `data.unity3d` + ZIP32 OBB; verified in **50.48 s** on Linux host).
+- **Multiplayer (`runtime/s1_steam_shim.c` + `server/s1_relay_server.py`)**: Two-process E2E verified (`tests/test_mp_e2e.c`) in BOTH **LAN Direct** (embedded host TCP hub `:27060` + UDP beacon `:27061`) and **Dedicated Relay Server** modes (Lobby Create/List/Join, KV Data Sync, Lobby Chat, bidirectional `FishySteamworks` `ISteamNetworkingSockets` P2P messages).
 - **Unity Mount Assets**: Bundles `assets/unity_obb_guid`, `assets/bin/Data/unity_app_guid`, and `assets/bin/Data/boot.config`.
 - **APK Packaging & Signing**: `zipalign -P 16` (16-KB page aligned), `apksigner verify --verbose` PASS (APK Signature Scheme v3, 1 signer).
 - **Launcher Localization**: 100% English (`res/values/strings.xml`) + German (`res/values-de/strings.xml`) parity verified by `scripts/audit-clean-tree.py`.

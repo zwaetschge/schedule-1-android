@@ -148,7 +148,22 @@ int s1_fp_sqrt64(SeCpu *c, uint64_t a, uint64_t *out);
 #define S1_ICALL_THUNK_BASE UINT64_C(0x7ff100000000)
 int s1_invoke_native_icall(SeCpu *c, size_t idx);
 
-/* Offline SteamAPI P/Invoke shim (s1_steam_shim.c) */
+/* LAN & Dedicated Relay Server SteamAPI multiplayer shim (s1_steam_shim.c) */
+#define S1_MP_MODE_OFFLINE 0
+#define S1_MP_MODE_LAN     1
+#define S1_MP_MODE_RELAY   2
+
+void s1_steam_configure(
+    int mode,
+    const char *player_name,
+    const char *relay_host,
+    int relay_port,
+    const char *auto_join_host,
+    int auto_join_port,
+    uint64_t auto_join_lobby_id
+);
+void s1_steam_shutdown_net(void);
+void s1_steam_get_status(char *buf, size_t cap);
 uint64_t s1_steam_resolve_proc(const char *name);
 int s1_steam_dispatch(SeCpu *c, uint64_t target);
 

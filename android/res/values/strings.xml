@@ -16,6 +16,7 @@
     <string name="label_game_assembly">GameAssembly.dll</string>
     <string name="label_metadata">global-metadata.dat</string>
     <string name="label_jit_cache">JIT disk cache</string>
+    <string name="label_lan_ip">This device (LAN)</string>
     <string name="label_state">Status</string>
 
     <string name="value_missing">MISSING</string>
@@ -29,6 +30,25 @@
     <string name="state_ready">READY TO PLAY (Vulkan ARM64)</string>
     <string name="state_missing_obb">Select your Steam "Schedule I" folder or ZIP archive to install</string>
     <string name="state_missing_runtime">OBB found, but GameAssembly.dll / global-metadata.dat are missing — re-import your Steam folder or ZIP</string>
+
+    <string name="section_multiplayer">Multiplayer (LAN / Custom Relay Server)</string>
+    <string name="mp_label_name">Player name</string>
+    <string name="mp_label_mode">Connection mode</string>
+    <string name="mp_mode_lan">LAN (Same Wi-Fi — Host or Auto-Join)</string>
+    <string name="mp_mode_relay">Custom Relay Server (Own Server / Internet)</string>
+    <string name="mp_mode_offline">Offline (Singleplayer)</string>
+    <string name="mp_label_addr_lan">Direct LAN Host IP:Port (optional to join manually)</string>
+    <string name="mp_label_addr_relay">Relay Server Address (host:port)</string>
+    <string name="mp_hint_addr_lan">e.g. 198.51.100.10:27060 (leave blank to host or scan)</string>
+    <string name="mp_hint_addr_relay">e.g. myserver.example.com:27060</string>
+    <string name="mp_btn_scan">Scan LAN / Server Lobbies</string>
+    <string name="mp_btn_direct_join">Direct Join IP:Port &amp; Play</string>
+    <string name="mp_scanning">Scanning for active lobbies…</string>
+    <string name="mp_no_lobbies">No active lobbies found. Start the game to host, or check server address.</string>
+    <string name="mp_need_server">Please enter your Relay Server address (host:port) first.</string>
+    <string name="mp_need_host_ip">Please enter a LAN Host IP:Port first.</string>
+    <string name="mp_lobby_found_btn">Join: %1$s (%2$d/%3$d) — %4$s</string>
+    <string name="mp_scan_error">Lobby scan failed: %1$s</string>
 
     <string name="btn_play">Play Schedule I (Vulkan)</string>
     <string name="btn_import_folder">Import Steam Game Folder ("Schedule I")</string>
