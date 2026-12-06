@@ -12,8 +12,12 @@ included in this repository.**
 - **Cranelift (`cranelift-codegen`, `cranelift-frontend`)** — Apache-2.0 with LLVM-exception
   (https://github.com/bytecodealliance/wasmtime)
 - **iced-x86** — MIT License (https://github.com/icedland/iced)
+- **DXVK (`dxbc` / `spirv` shader compiler subset in `repacker/vendor/dxbc/`)** — zlib License
+  (https://github.com/doitsujin/dxvk)
+- **SMOL-V (`repacker/vendor/smolv/`)** — MIT / Public Domain (Aras Pranckevičius, https://github.com/aras-p/smol-v)
+- **LZ4 (`repacker/vendor/lz4/`)** — BSD-2-Clause License (Yann Collet, https://github.com/lz4/lz4)
+- **Khronos Vulkan / SPIR-V Headers** — Apache-2.0 License
 - **Android NDK / SDK** — Apache-2.0 License
-- **DXVK / SPIRV-Tools (optional for PC-side shader repacking via `tools/s1_dxbc2spv.cpp`)** — zlib / Apache-2.0
 
 ## External Proprietary Components (User-Supplied Only)
 

@@ -5,7 +5,7 @@
     <string name="launcher_title">Schedule I — Android-Port</string>
     <string name="launcher_subtitle_lazy">Clean-Room ARM64 Lazy JIT (Cranelift) · Unity 2022.3 Vulkan</string>
     <string name="launcher_subtitle_aot">ARM64 Statische Rekompilierung · Unity 2022.3 Vulkan</string>
-    <string name="byog_notice">Bring Your Own Game: Diese APK enthält keine urheberrechtlich geschützten Spieldateien. Importiere deine eigene PC-Version als OBB-Datenpaket oder Spieleordner.</string>
+    <string name="byog_notice">Bring Your Own Game: Diese APK enthält keine urheberrechtlich geschützten Spieldateien. Wähle einfach deinen Steam-Ordner „Schedule I“, eine ZIP-Datei davon oder eine fertige OBB — Shader- &amp; Asset-Konvertierung läuft automatisch auf dem Gerät.</string>
 
     <string name="section_status">Installations- &amp; Laufzeitstatus</string>
     <string name="label_runtime">Laufzeit</string>
@@ -27,27 +27,35 @@
     <string name="value_cache_stats">%1$.1f MB (%2$d Datei(en))</string>
 
     <string name="state_ready">SPIELBEREIT (Vulkan ARM64)</string>
-    <string name="state_missing_obb">Bitte zuerst main.1.com.schedule1.recomp.obb importieren</string>
-    <string name="state_missing_runtime">OBB gefunden, aber GameAssembly.dll / global-metadata.dat fehlen — bitte zusätzlich den PC-Spieleordner importieren</string>
+    <string name="state_missing_obb">Wähle deinen Steam-Ordner „Schedule I“ oder eine ZIP-Datei davon zum Installieren</string>
+    <string name="state_missing_runtime">OBB gefunden, aber GameAssembly.dll / global-metadata.dat fehlen — bitte Steam-Ordner oder ZIP erneut importieren</string>
 
     <string name="btn_play">Schedule I starten (Vulkan)</string>
-    <string name="btn_import_obb">Spieldaten-Paket importieren (.obb / .zip)</string>
-    <string name="btn_import_folder">PC-Spieleordner importieren (GameAssembly.dll)</string>
+    <string name="btn_import_folder">Steam-Spieleordner öffnen („Schedule I“)</string>
+    <string name="btn_import_zip_obb">Steam-ZIP oder OBB öffnen (.zip / .obb)</string>
     <string name="btn_selftest">ARM64 Lazy-JIT-Selbsttest starten</string>
     <string name="btn_clear_cache">JIT-Cache leeren</string>
     <string name="btn_rescan">Dateien neu prüfen</string>
 
+    <string name="progress_detecting_archive">Prüfe Archiv…</string>
     <string name="progress_importing_obb">Importiere OBB: %1$.1f / %2$.1f MB (%3$.1f MB/s)…</string>
     <string name="progress_importing_obb_unknown">Importiere OBB: %1$.1f MB (%2$.1f MB/s)…</string>
     <string name="progress_extracting_obb">Entpacke Laufzeitdateien aus OBB…</string>
+    <string name="progress_extracting_zip">Entpacke Steam-ZIP: %1$.1f MB (%2$.1f MB/s) — %3$s</string>
     <string name="progress_import_obb_done">OBB erfolgreich importiert.</string>
-    <string name="progress_import_obb_done_partial">OBB importiert. Bitte zusätzlich den PC-Spieleordner für GameAssembly.dll / global-metadata.dat importieren.</string>
-    <string name="progress_import_folder_scanning">Durchsuche ausgewählten PC-Spieleordner…</string>
-    <string name="progress_import_folder_copying">Kopiere %1$s (%2$.1f MB)…</string>
-    <string name="progress_import_folder_done">%1$d Datei(en) aus dem PC-Spieleordner importiert.</string>
-    <string name="progress_import_folder_missing">GameAssembly.dll oder global-metadata.dat wurden im gewählten Ordner nicht gefunden.</string>
+    <string name="progress_import_obb_done_partial">OBB importiert, aber GameAssembly.dll / global-metadata.dat waren nicht enthalten. Bitte zusätzlich den Steam-Ordner importieren.</string>
+    <string name="progress_import_folder_scanning">Durchsuche Steam-Spieleordner…</string>
+    <string name="progress_import_folder_copying">Kopiere Steam-Dateien: %1$.1f MB (%2$.1f MB/s) — %3$s</string>
+    <string name="progress_import_steam_done">Steam-Spiel erfolgreich importiert &amp; für Android Vulkan konvertiert!</string>
+    <string name="progress_import_folder_missing">Konnte Schedule I_Data/globalgamemanagers oder GameAssembly.dll im gewählten Ordner/Archiv nicht finden.</string>
     <string name="progress_import_error">Import fehlgeschlagen: %1$s</string>
     <string name="progress_picker_unavailable">Auf diesem Gerät ist keine Dateiauswahl verfügbar.</string>
+
+    <string name="convert_phase_1">Schritt 1/5: Scanne Assets &amp; DXBC-Shader (%1$d/%2$d) — %3$s</string>
+    <string name="convert_phase_2">Schritt 2/5: Kompiliere DXBC → Vulkan SPIR-V (%1$d/%2$d)…</string>
+    <string name="convert_phase_3">Schritt 3/5: Packe Vulkan-Assets &amp; Android-Patches (%1$d/%2$d) — %3$s</string>
+    <string name="convert_phase_4">Schritt 4/5: Komprimiere data.unity3d (%1$d/%2$d Blöcke)…</string>
+    <string name="convert_phase_5">Schritt 5/5: Schreibe Android-OBB (%1$d/%2$d) — %3$s</string>
 
     <string name="selftest_running">Führe ARM64 IL2CPP Lazy-JIT-Selbsttest aus…</string>
     <string name="selftest_header">--- Ergebnis ARM64 IL2CPP-Selbsttest ---</string>

@@ -13,32 +13,37 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * Clean-room BYOG Android launcher for Schedule I (Cranelift ARM64 Lazy JIT / AOT).
+ * Supports direct on-device import & Vulkan conversion of a raw Steam "Schedule I"
+ * folder, a ZIP of the Steam folder, or a pre-built Android OBB.
  * Fully localized in English (default) and German (res/values-de/strings.xml).
- * Keeps all user-owned game files strictly outside the APK.
  */
 public class LauncherActivity extends Activity {
-    private static final int REQ_IMPORT_OBB = 1001;
-    private static final int REQ_IMPORT_FOLDER = 1002;
+    private static final int REQ_IMPORT_FOLDER = 1001;
+    private static final int REQ_IMPORT_ZIP_OR_OBB = 1002;
 
     private TextView statusView;
     private TextView progressTextView;
     private TextView logView;
     private ProgressBar progressBar;
     private Button playBtn;
-    private Button importObbBtn;
     private Button importFolderBtn;
+    private Button importZipObbBtn;
     private Button selfTestBtn;
     private Button clearCacheBtn;
     private Button rescanBtn;
@@ -132,13 +137,13 @@ public class LauncherActivity extends Activity {
         playBtn.setOnClickListener(v -> launchUnity());
         btnCol.addView(playBtn);
 
-        importObbBtn = makeButton(getString(R.string.btn_import_obb), "#2563EB");
-        importObbBtn.setOnClickListener(v -> startObbPicker());
-        btnCol.addView(importObbBtn);
-
-        importFolderBtn = makeButton(getString(R.string.btn_import_folder), "#1E40AF");
+        importFolderBtn = makeButton(getString(R.string.btn_import_folder), "#2563EB");
         importFolderBtn.setOnClickListener(v -> startFolderPicker());
         btnCol.addView(importFolderBtn);
+
+        importZipObbBtn = makeButton(getString(R.string.btn_import_zip_obb), "#1D4ED8");
+        importZipObbBtn.setOnClickListener(v -> startZipOrObbPicker());
+        btnCol.addView(importZipObbBtn);
 
         selfTestBtn = makeButton(getString(R.string.btn_selftest), "#0F766E");
         selfTestBtn.setOnClickListener(v -> runSelfTestAsync());
@@ -232,25 +237,11 @@ public class LauncherActivity extends Activity {
         return b;
     }
 
-    private File getGameAssemblyFile() {
-        return new File(gameRootDir, "GameAssembly.dll");
-    }
-
-    private File getGameDataDir() {
-        return new File(gameRootDir, "Schedule I_Data");
-    }
-
-    private File getMetadataFile() {
-        return new File(getGameDataDir(), "il2cpp_data/Metadata/global-metadata.dat");
-    }
-
-    private File getJitCacheDir() {
-        return new File(gameRootDir, "jit_cache");
-    }
-
-    private File getMainObbFile() {
-        return new File(getObbDir(), "main.1." + getPackageName() + ".obb");
-    }
+    private File getGameAssemblyFile() { return new File(gameRootDir, "GameAssembly.dll"); }
+    private File getGameDataDir() { return new File(gameRootDir, "Schedule I_Data"); }
+    private File getMetadataFile() { return new File(getGameDataDir(), "il2cpp_data/Metadata/global-metadata.dat"); }
+    private File getJitCacheDir() { return new File(gameRootDir, "jit_cache"); }
+    private File getMainObbFile() { return new File(getObbDir(), "main.1." + getPackageName() + ".obb"); }
 
     private String formatBytes(long bytes) {
         if (bytes >= 1024L * 1024L) {
@@ -261,13 +252,16 @@ public class LauncherActivity extends Activity {
 
     private void setBusy(boolean isBusy) {
         busy = isBusy;
-        importObbBtn.setEnabled(!isBusy);
         importFolderBtn.setEnabled(!isBusy);
+        importZipObbBtn.setEnabled(!isBusy);
         clearCacheBtn.setEnabled(!isBusy);
         rescanBtn.setEnabled(!isBusy);
         if (isBusy) {
             playBtn.setEnabled(false);
             selfTestBtn.setEnabled(false);
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
     }
 
@@ -371,21 +365,21 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    private void startObbPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
+    private void startFolderPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         try {
-            startActivityForResult(intent, REQ_IMPORT_OBB);
+            startActivityForResult(intent, REQ_IMPORT_FOLDER);
         } catch (ActivityNotFoundException e) {
             hideProgress(getString(R.string.progress_picker_unavailable));
         }
     }
 
-    private void startFolderPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    private void startZipOrObbPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
         try {
-            startActivityForResult(intent, REQ_IMPORT_FOLDER);
+            startActivityForResult(intent, REQ_IMPORT_ZIP_OR_OBB);
         } catch (ActivityNotFoundException e) {
             hideProgress(getString(R.string.progress_picker_unavailable));
         }
@@ -398,10 +392,10 @@ public class LauncherActivity extends Activity {
             return;
         }
         Uri uri = data.getData();
-        if (requestCode == REQ_IMPORT_OBB) {
-            importObbAsync(uri);
-        } else if (requestCode == REQ_IMPORT_FOLDER) {
-            importPcFolderAsync(uri);
+        if (requestCode == REQ_IMPORT_FOLDER) {
+            importSteamFolderAsync(uri);
+        } else if (requestCode == REQ_IMPORT_ZIP_OR_OBB) {
+            importZipOrObbAsync(uri);
         }
     }
 
@@ -409,128 +403,299 @@ public class LauncherActivity extends Activity {
         try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
             if (c != null && c.moveToFirst()) {
                 int idx = c.getColumnIndex(OpenableColumns.SIZE);
-                if (idx >= 0 && !c.isNull(idx)) {
-                    return c.getLong(idx);
-                }
+                if (idx >= 0 && !c.isNull(idx)) return c.getLong(idx);
             }
         } catch (Throwable ignored) {}
         return -1L;
     }
 
-    private void importObbAsync(Uri uri) {
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) deleteRecursive(k);
+            }
+        }
+        f.delete();
+    }
+
+    private void runNativeConversion(File stagedDir) throws Exception {
+        File obb = getMainObbFile();
+        File obbDir = obb.getParentFile();
+        if (obbDir != null && !obbDir.exists()) obbDir.mkdirs();
+
+        String err = Schedule1Repacker.nativeConvertSteamDir(
+            stagedDir.getAbsolutePath(),
+            obb.getAbsolutePath(),
+            gameRootDir.getAbsolutePath(),
+            (phase, done, total, detail) -> {
+                int permille = (total > 0) ? (int) Math.min(1000L, (done * 1000L) / total) : 0;
+                String d = (detail != null) ? detail : "";
+                String msg;
+                switch (phase) {
+                    case 1: msg = getString(R.string.convert_phase_1, done, total, d); break;
+                    case 2: msg = getString(R.string.convert_phase_2, done, total); break;
+                    case 3: msg = getString(R.string.convert_phase_3, done, total, d); break;
+                    case 4: msg = getString(R.string.convert_phase_4, done, total); break;
+                    case 5: msg = getString(R.string.convert_phase_5, done, total, d); break;
+                    default: msg = d; break;
+                }
+                showProgress(msg, permille, total <= 0);
+            }
+        );
+        if (err != null) {
+            throw new java.io.IOException(err);
+        }
+    }
+
+    /**
+     * Auto-detects whether the chosen archive is a pre-built Android OBB (contains unity_obb_guid)
+     * or a ZIP of the PC/Steam "Schedule I" folder, and handles both seamlessly.
+     */
+    private void importZipOrObbAsync(Uri uri) {
         setBusy(true);
-        final long totalBytes = queryUriSize(uri);
-        final File dst = getMainObbFile();
-        showProgress(getString(R.string.progress_importing_obb_unknown, 0.0, 0.0), 0, totalBytes <= 0);
+        showProgress(getString(R.string.progress_detecting_archive), 0, true);
 
         new Thread(() -> {
-            File tmp = null;
+            File stageDir = new File(gameRootDir, ".steam_stage");
             try {
-                File obbDir = dst.getParentFile();
-                if (obbDir != null && !obbDir.exists()) obbDir.mkdirs();
-                tmp = new File(obbDir, dst.getName() + ".part");
-                long copied = 0L;
-                long startNs = System.nanoTime();
-                long lastUiNs = startNs;
-                byte[] buf = new byte[256 * 1024];
-
+                boolean isPrebuiltObb = false;
                 try (InputStream is = getContentResolver().openInputStream(uri);
-                     FileOutputStream fos = new FileOutputStream(tmp)) {
-                    if (is == null) {
-                        throw new java.io.IOException("openInputStream returned null");
+                     ZipInputStream zis = new ZipInputStream(new BufferedInputStream(is, 65536))) {
+                    ZipEntry ze;
+                    int checked = 0;
+                    while ((ze = zis.getNextEntry()) != null && checked < 64) {
+                        String n = ze.getName().replace('\\', '/');
+                        if (n.equals("unity_obb_guid") || n.equals("assets/bin/Data/data.unity3d")) {
+                            isPrebuiltObb = true;
+                            break;
+                        }
+                        if (n.endsWith("/globalgamemanagers") || n.equals("globalgamemanagers") ||
+                            n.endsWith("/GameAssembly.dll") || n.equals("GameAssembly.dll")) {
+                            break;
+                        }
+                        checked++;
                     }
+                } catch (Throwable ignored) {}
+
+                if (isPrebuiltObb) {
+                    importPrebuiltObbSync(uri);
+                } else {
+                    deleteRecursive(stageDir);
+                    stageDir.mkdirs();
+                    extractSteamZipToStage(uri, stageDir);
+                    if (!hasStagedSteamData(stageDir)) {
+                        throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
+                    }
+                    runNativeConversion(stageDir);
+                    runOnUiThread(() -> {
+                        setBusy(false);
+                        hideProgress(getString(R.string.progress_import_steam_done));
+                        refreshStatus();
+                    });
+                }
+            } catch (Throwable t) {
+                String errMsg = getString(R.string.progress_import_error, String.valueOf(t.getMessage()));
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    hideProgress(errMsg);
+                    refreshStatus();
+                });
+            } finally {
+                deleteRecursive(stageDir);
+            }
+        }).start();
+    }
+
+    private void importPrebuiltObbSync(Uri uri) throws Exception {
+        final long totalBytes = queryUriSize(uri);
+        final File dst = getMainObbFile();
+        File obbDir = dst.getParentFile();
+        if (obbDir != null && !obbDir.exists()) obbDir.mkdirs();
+        File tmp = new File(obbDir, dst.getName() + ".part");
+        try {
+            long copied = 0L;
+            long startNs = System.nanoTime();
+            long lastUiNs = startNs;
+            byte[] buf = new byte[256 * 1024];
+
+            try (InputStream is = getContentResolver().openInputStream(uri);
+                 FileOutputStream fos = new FileOutputStream(tmp)) {
+                if (is == null) throw new java.io.IOException("openInputStream returned null");
+                int n;
+                while ((n = is.read(buf)) > 0) {
+                    fos.write(buf, 0, n);
+                    copied += n;
+                    long now = System.nanoTime();
+                    if (now - lastUiNs >= 150_000_000L) {
+                        lastUiNs = now;
+                        double elapsedS = Math.max(0.001, (now - startNs) / 1e9);
+                        double mbCopied = copied / (1024.0 * 1024.0);
+                        double mbps = mbCopied / elapsedS;
+                        if (totalBytes > 0) {
+                            double mbTotal = totalBytes / (1024.0 * 1024.0);
+                            int permille = (int) Math.min(1000L, (copied * 1000L) / totalBytes);
+                            showProgress(getString(R.string.progress_importing_obb, mbCopied, mbTotal, mbps),
+                                permille, false);
+                        } else {
+                            showProgress(getString(R.string.progress_importing_obb_unknown, mbCopied, mbps),
+                                0, true);
+                        }
+                    }
+                }
+            }
+            if (dst.exists()) dst.delete();
+            if (!tmp.renameTo(dst)) throw new java.io.IOException("rename failed");
+            tmp = null;
+
+            showProgress(getString(R.string.progress_extracting_obb), 1000, true);
+            boolean complete = Schedule1UnityActivity.ensureRuntimeFilesFromObb(dst, gameRootDir);
+            String doneMsg = getString(complete
+                ? R.string.progress_import_obb_done
+                : R.string.progress_import_obb_done_partial);
+            runOnUiThread(() -> {
+                setBusy(false);
+                hideProgress(doneMsg);
+                refreshStatus();
+            });
+        } finally {
+            if (tmp != null && tmp.exists()) tmp.delete();
+        }
+    }
+
+    /**
+     * Normalizes an arbitrary ZIP entry path from a Steam Schedule I zip into a clean relative path
+     * under stageDir: either "GameAssembly.dll" or "Schedule I_Data/...". Returns null to skip.
+     */
+    private static String normalizeSteamZipEntry(String rawName) {
+        String n = rawName.replace('\\', '/');
+        while (n.startsWith("/")) n = n.substring(1);
+        if (n.isEmpty() || n.contains("..") || n.startsWith("__MACOSX/")) return null;
+        String lower = n.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".exe") || lower.endsWith(".pdb")) return null;
+
+        int dataIdx = lower.indexOf("schedule i_data/");
+        if (dataIdx >= 0) {
+            String sub = n.substring(dataIdx + "schedule i_data/".length());
+            if (sub.isEmpty()) return null;
+            if (sub.toLowerCase(Locale.ROOT).startsWith("plugins/")) return null;
+            return "Schedule I_Data/" + sub;
+        }
+        int slash = n.lastIndexOf('/');
+        String base = (slash >= 0) ? n.substring(slash + 1) : n;
+        if (base.equalsIgnoreCase("GameAssembly.dll")) {
+            return "GameAssembly.dll";
+        }
+        // Support ZIPs created directly from inside Schedule I_Data/
+        if (lower.startsWith("plugins/")) return null;
+        if (base.equalsIgnoreCase("globalgamemanagers") || base.equalsIgnoreCase("globalgamemanagers.assets") ||
+            base.startsWith("level") || base.startsWith("sharedassets") || base.startsWith("resources.") ||
+            lower.startsWith("il2cpp_data/") || lower.startsWith("streamingassets/") || lower.startsWith("resources/")) {
+            return "Schedule I_Data/" + n;
+        }
+        return null;
+    }
+
+    private void extractSteamZipToStage(Uri uri, File stageDir) throws Exception {
+        long copied = 0L;
+        long startNs = System.nanoTime();
+        long lastUiNs = startNs;
+        byte[] buf = new byte[256 * 1024];
+
+        try (InputStream is = getContentResolver().openInputStream(uri);
+             ZipInputStream zis = new ZipInputStream(new BufferedInputStream(is, 256 * 1024))) {
+            ZipEntry ze;
+            while ((ze = zis.getNextEntry()) != null) {
+                if (ze.isDirectory()) continue;
+                String rel = normalizeSteamZipEntry(ze.getName());
+                if (rel == null) continue;
+                File out = new File(stageDir, rel);
+                File parent = out.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                String shortName = out.getName();
+                try (FileOutputStream fos = new FileOutputStream(out)) {
                     int n;
-                    while ((n = is.read(buf)) > 0) {
+                    while ((n = zis.read(buf)) > 0) {
                         fos.write(buf, 0, n);
                         copied += n;
                         long now = System.nanoTime();
                         if (now - lastUiNs >= 150_000_000L) {
                             lastUiNs = now;
                             double elapsedS = Math.max(0.001, (now - startNs) / 1e9);
-                            double mbCopied = copied / (1024.0 * 1024.0);
-                            double mbps = mbCopied / elapsedS;
-                            if (totalBytes > 0) {
-                                double mbTotal = totalBytes / (1024.0 * 1024.0);
-                                int permille = (int) Math.min(1000L, (copied * 1000L) / totalBytes);
-                                showProgress(
-                                    getString(R.string.progress_importing_obb, mbCopied, mbTotal, mbps),
-                                    permille, false);
-                            } else {
-                                showProgress(
-                                    getString(R.string.progress_importing_obb_unknown, mbCopied, mbps),
-                                    0, true);
-                            }
+                            double mb = copied / (1024.0 * 1024.0);
+                            showProgress(getString(R.string.progress_extracting_zip, mb, mb / elapsedS, shortName),
+                                0, true);
                         }
                     }
                 }
-                if (dst.exists()) dst.delete();
-                if (!tmp.renameTo(dst)) {
-                    throw new java.io.IOException("rename failed");
-                }
-                tmp = null;
-
-                showProgress(getString(R.string.progress_extracting_obb), 1000, true);
-                boolean complete = Schedule1UnityActivity.ensureRuntimeFilesFromObb(dst, gameRootDir);
-                String doneMsg = getString(complete
-                    ? R.string.progress_import_obb_done
-                    : R.string.progress_import_obb_done_partial);
-                runOnUiThread(() -> {
-                    setBusy(false);
-                    hideProgress(doneMsg);
-                    refreshStatus();
-                });
-            } catch (Throwable t) {
-                if (tmp != null && tmp.exists()) tmp.delete();
-                String errMsg = getString(R.string.progress_import_error, String.valueOf(t.getMessage()));
-                runOnUiThread(() -> {
-                    setBusy(false);
-                    hideProgress(errMsg);
-                    refreshStatus();
-                });
             }
-        }).start();
+        }
     }
 
-    private void importPcFolderAsync(Uri treeUri) {
+    private static boolean hasStagedSteamData(File stageDir) {
+        File ggm = new File(stageDir, "Schedule I_Data/globalgamemanagers");
+        File ga = new File(stageDir, "GameAssembly.dll");
+        return ggm.isFile() && ggm.length() > 0 && ga.isFile() && ga.length() > 0;
+    }
+
+    private void importSteamFolderAsync(Uri treeUri) {
         setBusy(true);
         showProgress(getString(R.string.progress_import_folder_scanning), 0, true);
+
         new Thread(() -> {
+            File stageDir = new File(gameRootDir, ".steam_stage");
             try {
+                deleteRecursive(stageDir);
+                stageDir.mkdirs();
+
                 String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
-                int imported = 0;
+                String gameDirId = rootDocId;
+                String dataDirId = findChildDocumentId(treeUri, rootDocId, "Schedule I_Data");
 
-                Uri gaUri = findChildDocument(treeUri, rootDocId, "GameAssembly.dll");
-                if (gaUri != null) {
-                    copyDocumentToFile(gaUri, getGameAssemblyFile(), "GameAssembly.dll");
-                    imported++;
+                if (dataDirId == null) {
+                    // Maybe the user picked the parent folder containing "Schedule I/"
+                    String subGame = findChildDocumentId(treeUri, rootDocId, "Schedule I");
+                    if (subGame != null) {
+                        String subData = findChildDocumentId(treeUri, subGame, "Schedule I_Data");
+                        if (subData != null) {
+                            gameDirId = subGame;
+                            dataDirId = subData;
+                        }
+                    }
                 }
-
-                // Locate global-metadata.dat under Schedule I_Data/il2cpp_data/Metadata/ or direct Metadata/
-                Uri metaUri = findNestedDocument(treeUri, rootDocId,
-                    new String[]{"Schedule I_Data", "il2cpp_data", "Metadata", "global-metadata.dat"});
-                if (metaUri == null) {
-                    metaUri = findNestedDocument(treeUri, rootDocId,
-                        new String[]{"il2cpp_data", "Metadata", "global-metadata.dat"});
+                if (dataDirId == null) {
+                    // Maybe the user picked "Schedule I_Data" directly
+                    if (findChildDocumentId(treeUri, rootDocId, "globalgamemanagers") != null) {
+                        dataDirId = rootDocId;
+                    }
                 }
-                if (metaUri == null) {
-                    metaUri = findNestedDocument(treeUri, rootDocId,
-                        new String[]{"Metadata", "global-metadata.dat"});
-                }
-                if (metaUri == null) {
-                    metaUri = findChildDocument(treeUri, rootDocId, "global-metadata.dat");
-                }
-                if (metaUri != null) {
-                    copyDocumentToFile(metaUri, getMetadataFile(), "global-metadata.dat");
-                    imported++;
+                if (dataDirId == null) {
+                    throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
                 }
 
-                final int count = imported;
-                final String msg = (count > 0)
-                    ? getString(R.string.progress_import_folder_done, count)
-                    : getString(R.string.progress_import_folder_missing);
+                long[] stats = new long[]{0L, System.nanoTime(), System.nanoTime()}; // copied, startNs, lastUiNs
+                byte[] buf = new byte[256 * 1024];
+
+                // Copy GameAssembly.dll if present in gameDirId
+                String gaId = findChildDocumentId(treeUri, gameDirId, "GameAssembly.dll");
+                if (gaId != null) {
+                    copySafFile(treeUri, gaId, new File(stageDir, "GameAssembly.dll"), "GameAssembly.dll", buf, stats);
+                }
+
+                // Recursively copy Schedule I_Data/ (skipping Plugins/)
+                File stagedData = new File(stageDir, "Schedule I_Data");
+                copySafTreeRecursive(treeUri, dataDirId, stagedData, true, buf, stats);
+
+                if (!new File(stagedData, "globalgamemanagers").isFile()) {
+                    throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
+                }
+
+                runNativeConversion(stageDir);
+
                 runOnUiThread(() -> {
                     setBusy(false);
-                    hideProgress(msg);
+                    hideProgress(getString(R.string.progress_import_steam_done));
                     refreshStatus();
                 });
             } catch (Throwable t) {
@@ -540,25 +705,61 @@ public class LauncherActivity extends Activity {
                     hideProgress(errMsg);
                     refreshStatus();
                 });
+            } finally {
+                deleteRecursive(stageDir);
             }
         }).start();
     }
 
-    private Uri findNestedDocument(Uri treeUri, String parentDocId, String[] pathParts) {
-        String curId = parentDocId;
-        Uri lastUri = null;
-        for (String part : pathParts) {
-            String nextId = findChildDocumentId(treeUri, curId, part);
-            if (nextId == null) return null;
-            curId = nextId;
-            lastUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, curId);
+    private void copySafTreeRecursive(
+        Uri treeUri, String dirDocId, File dstDir, boolean skipPlugins, byte[] buf, long[] stats) throws Exception {
+        if (!dstDir.exists()) dstDir.mkdirs();
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId);
+        String[] proj = new String[]{
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor c = getContentResolver().query(childrenUri, proj, null, null, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                String id = c.getString(0);
+                String name = c.getString(1);
+                String mime = c.getString(2);
+                if (name == null || name.isEmpty() || name.contains("..")) continue;
+                boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
+                if (isDir) {
+                    if (skipPlugins && name.equalsIgnoreCase("Plugins")) continue;
+                    copySafTreeRecursive(treeUri, id, new File(dstDir, name), false, buf, stats);
+                } else {
+                    String lower = name.toLowerCase(Locale.ROOT);
+                    if (lower.endsWith(".exe") || lower.endsWith(".pdb")) continue;
+                    copySafFile(treeUri, id, new File(dstDir, name), name, buf, stats);
+                }
+            }
         }
-        return lastUri;
     }
 
-    private Uri findChildDocument(Uri treeUri, String parentDocId, String targetName) {
-        String id = findChildDocumentId(treeUri, parentDocId, targetName);
-        return (id != null) ? DocumentsContract.buildDocumentUriUsingTree(treeUri, id) : null;
+    private void copySafFile(Uri treeUri, String docId, File dst, String label, byte[] buf, long[] stats) throws Exception {
+        File parent = dst.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+        try (InputStream is = getContentResolver().openInputStream(docUri);
+             FileOutputStream fos = new FileOutputStream(dst)) {
+            if (is == null) throw new java.io.IOException("openInputStream returned null for " + label);
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+                stats[0] += n;
+                long now = System.nanoTime();
+                if (now - stats[2] >= 150_000_000L) {
+                    stats[2] = now;
+                    double elapsedS = Math.max(0.001, (now - stats[1]) / 1e9);
+                    double mb = stats[0] / (1024.0 * 1024.0);
+                    showProgress(getString(R.string.progress_import_folder_copying, mb, mb / elapsedS, label), 0, true);
+                }
+            }
+        }
     }
 
     private String findChildDocumentId(Uri treeUri, String parentDocId, String targetName) {
@@ -572,40 +773,11 @@ public class LauncherActivity extends Activity {
                 while (c.moveToNext()) {
                     String id = c.getString(0);
                     String name = c.getString(1);
-                    if (name != null && name.equalsIgnoreCase(targetName)) {
-                        return id;
-                    }
+                    if (name != null && name.equalsIgnoreCase(targetName)) return id;
                 }
             }
         } catch (Throwable ignored) {}
         return null;
-    }
-
-    private void copyDocumentToFile(Uri srcUri, File dst, String label) throws Exception {
-        File parent = dst.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
-        File tmp = new File(parent, dst.getName() + ".tmp");
-        byte[] buf = new byte[128 * 1024];
-        long copied = 0L;
-        long lastUi = System.nanoTime();
-        try (InputStream is = getContentResolver().openInputStream(srcUri);
-             FileOutputStream fos = new FileOutputStream(tmp)) {
-            if (is == null) throw new java.io.IOException("openInputStream returned null");
-            int n;
-            while ((n = is.read(buf)) > 0) {
-                fos.write(buf, 0, n);
-                copied += n;
-                long now = System.nanoTime();
-                if (now - lastUi >= 150_000_000L) {
-                    lastUi = now;
-                    showProgress(
-                        getString(R.string.progress_import_folder_copying, label, copied / (1024.0 * 1024.0)),
-                        0, true);
-                }
-            }
-        }
-        if (dst.exists()) dst.delete();
-        if (!tmp.renameTo(dst)) throw new java.io.IOException("rename failed");
     }
 
     private void clearJitCache() {
@@ -615,9 +787,7 @@ public class LauncherActivity extends Activity {
             File[] files = cacheDir.listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (f.isFile() && f.delete()) {
-                        removed++;
-                    }
+                    if (f.isFile() && f.delete()) removed++;
                 }
             }
         }

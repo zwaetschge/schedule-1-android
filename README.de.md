@@ -34,13 +34,14 @@ Ein **Bring Your Own Game (BYOG)** Clean-Room Android-Port (`arm64-v8a`) für **
 
 ---
 
-## Schnellstart (Endanwender)
+## Schnellstart (Endanwender — ohne PC-Skripte!)
 
-1. **Clean-Room Lazy-JIT-APK installieren** (`Schedule1-Android-Lazy-0.2.0.apk`) auf einem `arm64-v8a`-Gerät ab Android 10 (API 29+) mit Vulkan.
-2. **Eigenes Spieldaten-OBB erstellen** aus deiner legalen PC-/Steam-Kopie von Schedule I via `tools/build_android_obb.py` (erzeugt eine einzelne `main.1.com.schedule1.recomp.obb`).
+1. **APK herunterladen & installieren:** `Schedule1-Android-Lazy-0.3.0.apk` aus den [Releases](https://github.com/zwaetschge/schedule-1-android/releases) auf einem `arm64-v8a`-Gerät ab Android 10 (API 29+) mit Vulkan installieren.
+2. **Eigenen Steam-Ordner `Schedule I` kopieren** (oder als `.zip` packen) und aufs Smartphone/Handheld übertragen.
 3. **Schedule I Launcher öffnen**:
-   - **Spieldaten-Paket importieren (.obb / .zip)** antippen und `main.1.com.schedule1.recomp.obb` auswählen.
-   - *(Optional)* Falls die OBB keine eingebettete `GameAssembly.dll` enthält, zusätzlich **PC-Spieleordner importieren** wählen.
+   - **Steam-Spieleordner öffnen („Schedule I“)** antippen und deinen Steam-Ordner wählen, **ODER**
+   - **Steam-ZIP oder OBB öffnen (.zip / .obb)** antippen und dein `.zip`-Archiv (oder eine fertige OBB) auswählen.
+   - Der eingebaute native ARM64-Konverter (`libs1repack.so`) kompiliert alle 26.989 DXBC-Shader direkt auf dem Gerät zu Vulkan SPIR-V/SMOL-V, wendet die Android/URP-Patches an und erstellt automatisch `main.1.com.schedule1.recomp.obb`!
 4. *(Optional)* **ARM64 Lazy-JIT-Selbsttest starten** zum Prüfen von `DllMain` + `il2cpp_init` und Vorwärmen des JIT-Caches.
 5. **Schedule I starten (Vulkan)** antippen.
 

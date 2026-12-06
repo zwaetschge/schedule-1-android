@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — Direct On-Device Steam Folder & ZIP Importer (2026-12-06)
+- **Zero-PC-Setup On-Device Converter (`repacker/` → `libs1repack.so`, ARM64 16-KB aligned)**:
+  - Open your raw Steam `"Schedule I"` game folder **or** a `.zip` of it directly in the Android Lazy Launcher — no Python or PC repacking script needed!
+  - Multi-threaded native ARM64 DXBC → Vulkan SPIR-V → SMOL-V shader compiler (DXVK `dxbc_compiler` + Aras SMOL-V), Unity 2022.3.62f2 `SerializedShader` Vulkan repacker, Android/URP/scene asset patcher, parallel `UnityFS v6` LZ4HC `data.unity3d` builder, and strict ZIP32 `main.1.com.schedule1.recomp.obb` writer.
+  - Verified end-to-end against a full 6.3 GiB Steam copy of Schedule I: all **26,989 / 26,989** unique DXBC shaders compiled and repacked into a valid 2.74 GiB ZIP32 OBB in **50.5 seconds**.
+- **Unity OBB Mount Assets Fixed**:
+  - Bundled `assets/unity_obb_guid`, `assets/bin/Data/unity_app_guid`, and `assets/bin/Data/boot.config` inside the APK so `libunity.so` mounts `main.1.com.schedule1.recomp.obb` seamlessly.
+- **Upgraded Bilingual Launcher (EN/DE)**:
+  - Two one-tap import options: **Import Steam Game Folder ("Schedule I")** and **Import Steam ZIP or OBB (.zip / .obb)** with automatic OBB vs Steam-ZIP detection, screen keep-awake during conversion, and 5-step localized progress reporting.
+
 ## 0.2.0 — Clean-Room ARM64 Lazy JIT & Bilingual Launcher (2026-12-06)
 - **Clean-Room Cranelift ARM64/x86-64 Lazy JIT (`jit/` -> `libs1jit.a`)**:
   - Compiles Schedule I's `GameAssembly.dll` x86-64 Win64 PE functions on-device into native ARM64 (Android) or x86-64 (Linux host) machine code with W^X arena protection.

@@ -17,6 +17,7 @@ FORBIDDEN_EXTS = {
 }
 ALLOWED_BIN_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_TRACKED_BYTES = 512 * 1024  # 512 KiB max per tracked file
+OVERSIZED_ALLOWLIST = {"repacker/vendor/dxbc/include/vulkan/vulkan_core.h"}
 
 PRIVACY_PATTERNS = [
     (re.compile(r"/mnt/(cache|user|unraid)/"), "private local mount path"),
@@ -66,7 +67,7 @@ def main() -> int:
             continue
 
         size = p.stat().st_size
-        if size > MAX_TRACKED_BYTES:
+        if size > MAX_TRACKED_BYTES and rel not in OVERSIZED_ALLOWLIST:
             findings.append(f"[OVERSIZED >512KB] {rel} ({size} bytes)")
 
         if ext in ALLOWED_BIN_EXTS:
