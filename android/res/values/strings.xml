@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Schedule I</string>
+
+    <string name="launcher_title">Schedule I — Android Port</string>
+    <string name="launcher_subtitle_lazy">Clean-Room ARM64 Lazy JIT (Cranelift) · Unity 2022.3 Vulkan</string>
+    <string name="launcher_subtitle_aot">ARM64 Static Recompilation · Unity 2022.3 Vulkan</string>
+    <string name="byog_notice">Bring Your Own Game: no copyrighted game files are bundled in this APK. Import your own PC copy via OBB data pack or game folder.</string>
+
+    <string name="section_status">Installation &amp; Runtime Status</string>
+    <string name="label_runtime">Runtime</string>
+    <string name="label_mode_lazy">Cranelift ARM64 Lazy JIT (persistent cache)</string>
+    <string name="label_mode_aot">Static AOT Recompilation</string>
+    <string name="label_obb_path">OBB path</string>
+    <string name="label_obb_file">Game data OBB</string>
+    <string name="label_game_assembly">GameAssembly.dll</string>
+    <string name="label_metadata">global-metadata.dat</string>
+    <string name="label_jit_cache">JIT disk cache</string>
+    <string name="label_state">Status</string>
+
+    <string name="value_missing">MISSING</string>
+    <string name="value_auto_extract">Auto-extracts from OBB</string>
+    <string name="value_load_error">Load error: %1$s</string>
+    <string name="value_size_mb">%1$.1f MB</string>
+    <string name="value_size_kb">%1$.1f KB</string>
+    <string name="value_cache_empty">Empty (compiles on first run)</string>
+    <string name="value_cache_stats">%1$.1f MB (%2$d file(s))</string>
+
+    <string name="state_ready">READY TO PLAY (Vulkan ARM64)</string>
+    <string name="state_missing_obb">Import main.1.com.schedule1.recomp.obb to begin</string>
+    <string name="state_missing_runtime">OBB found, but GameAssembly.dll / global-metadata.dat are missing — import your PC game folder</string>
+
+    <string name="btn_play">Play Schedule I (Vulkan)</string>
+    <string name="btn_import_obb">Import Game Data Pack (.obb / .zip)</string>
+    <string name="btn_import_folder">Import PC Game Folder (GameAssembly.dll)</string>
+    <string name="btn_selftest">Run ARM64 Lazy JIT Self-Test</string>
+    <string name="btn_clear_cache">Clear JIT Cache</string>
+    <string name="btn_rescan">Rescan Files</string>
+
+    <string name="progress_importing_obb">Importing OBB: %1$.1f / %2$.1f MB (%3$.1f MB/s)…</string>
+    <string name="progress_importing_obb_unknown">Importing OBB: %1$.1f MB (%2$.1f MB/s)…</string>
+    <string name="progress_extracting_obb">Extracting runtime files from OBB…</string>
+    <string name="progress_import_obb_done">OBB imported successfully.</string>
+    <string name="progress_import_obb_done_partial">OBB imported. Please also import your PC game folder for GameAssembly.dll / global-metadata.dat.</string>
+    <string name="progress_import_folder_scanning">Scanning selected PC game folder…</string>
+    <string name="progress_import_folder_copying">Copying %1$s (%2$.1f MB)…</string>
+    <string name="progress_import_folder_done">Imported %1$d file(s) from PC game folder.</string>
+    <string name="progress_import_folder_missing">Could not find GameAssembly.dll or global-metadata.dat in the selected folder.</string>
+    <string name="progress_import_error">Import failed: %1$s</string>
+    <string name="progress_picker_unavailable">No file picker available on this device.</string>
+
+    <string name="selftest_running">Running ARM64 IL2CPP Lazy JIT self-test…</string>
+    <string name="selftest_header">--- ARM64 IL2CPP Self-Test Result ---</string>
+    <string name="cache_cleared">Cleared JIT cache (%1$d file(s) removed).</string>
+    <string name="cache_already_empty">JIT cache is already empty.</string>
+</resources>

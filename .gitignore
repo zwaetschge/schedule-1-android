@@ -1,0 +1,39 @@
+# Build & staging outputs
+build/
+out/
+work/
+.work/
+third_party/
+gen/
+ref/
+jit/target/
+
+# Copyrighted game data, Unity proprietary binaries, APKs & signing keys
+*.apk
+*.aab
+*.obb
+*.zip
+*.7z
+*.dll
+*.exe
+*.so
+*.a
+*.o
+*.bin
+*.dat
+*.assets
+*.resS
+*.resource
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+
+# Editor & OS junk
+.DS_Store
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+*.log

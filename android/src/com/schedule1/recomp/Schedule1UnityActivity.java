@@ -1,0 +1,286 @@
+package com.schedule1.recomp;
+
+import android.os.Bundle;
+import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.WindowManager;
+import com.unity3d.player.UnityPlayerActivity;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.Enumeration;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Configures libil2cpp.so (Clean-Room Cranelift ARM64 Lazy JIT or Static AOT)
+ * with the user-supplied GameAssembly.dll and Schedule I_Data paths before
+ * UnityPlayer boots, unpacks StreamingAssets/ from the unified OBB, flushes
+ * the persistent JIT cache on pause/destroy, and bridges Android gamepads to XInput.
+ */
+public class Schedule1UnityActivity extends UnityPlayerActivity {
+    private static final String TAG = "ScheduleI-Recomp";
+
+    /**
+     * Extracts runtime-needed files (GameAssembly.dll, global-metadata.dat, and
+     * StreamingAssets/ DefaultSave JSON templates) from the unified main OBB
+     * so the user only needs to place ONE game data file on the device.
+     */
+    static boolean ensureRuntimeFilesFromObb(File obb, File gameRootDir) {
+        if (obb == null || !obb.exists() || gameRootDir == null) return false;
+        File dataDir = new File(gameRootDir, "Schedule I_Data");
+        File gaOut = new File(gameRootDir, "GameAssembly.dll");
+        File metaOut = new File(dataDir, "il2cpp_data/Metadata/global-metadata.dat");
+        File saSentinel = new File(dataDir, "StreamingAssets/DefaultSave/Time.json");
+
+        boolean needGa = !gaOut.exists() || gaOut.length() == 0;
+        boolean needMeta = !metaOut.exists() || metaOut.length() == 0;
+        boolean needSa = !saSentinel.exists() || saSentinel.length() == 0;
+        if (!needGa && !needMeta && !needSa) return true;
+
+        final String saPrefix = "assets/bin/Data/StreamingAssets/";
+        byte[] buf = new byte[65536];
+        int saExtracted = 0;
+        try (ZipFile zf = new ZipFile(obb)) {
+            if (needGa) {
+                ZipEntry ze = zf.getEntry("schedule1_recomp/GameAssembly.dll");
+                if (ze != null) {
+                    extractEntry(zf, ze, gaOut, buf);
+                    Log.i(TAG, "Extracted GameAssembly.dll (" + gaOut.length() + " B) from OBB");
+                }
+            }
+            if (needMeta) {
+                ZipEntry ze = zf.getEntry("assets/bin/Data/Managed/Metadata/global-metadata.dat");
+                if (ze == null) ze = zf.getEntry("assets/bin/Data/il2cpp_data/Metadata/global-metadata.dat");
+                if (ze != null) {
+                    extractEntry(zf, ze, metaOut, buf);
+                    Log.i(TAG, "Extracted global-metadata.dat (" + metaOut.length() + " B) from OBB");
+                }
+            }
+            if (needSa) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry ze = en.nextElement();
+                    String name = ze.getName();
+                    if (!name.startsWith(saPrefix) || ze.isDirectory()) continue;
+                    String rel = name.substring(saPrefix.length());
+                    if (rel.isEmpty() || rel.contains("..")) continue;
+                    File out = new File(dataDir, "StreamingAssets/" + rel);
+                    extractEntry(zf, ze, out, buf);
+                    saExtracted++;
+                }
+                Log.i(TAG, "Extracted " + saExtracted + " StreamingAssets files from OBB");
+            }
+            return gaOut.exists() && gaOut.length() > 0 && metaOut.exists() && metaOut.length() > 0;
+        } catch (Throwable t) {
+            Log.w(TAG, "Single-OBB runtime extraction failed: " + t);
+            return false;
+        }
+    }
+
+    private static void extractEntry(ZipFile zf, ZipEntry ze, File out, byte[] buf) throws Exception {
+        File parent = out.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        File tmp = new File(parent, out.getName() + ".tmp");
+        try (InputStream is = zf.getInputStream(ze);
+             FileOutputStream fos = new FileOutputStream(tmp)) {
+            int n;
+            while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+        }
+        if (out.exists()) out.delete();
+        if (!tmp.renameTo(out)) {
+            throw new java.io.IOException("Failed to rename " + tmp + " -> " + out);
+        }
+    }
+
+    private void ensureStreamingAssetsExtracted(String dataDir) {
+        if (dataDir == null || dataDir.isEmpty()) return;
+        File obb = new File(getObbDir(), "main.1." + getPackageName() + ".obb");
+        File gameRoot = new File(dataDir).getParentFile();
+        if (gameRoot != null) {
+            ensureRuntimeFilesFromObb(obb, gameRoot);
+        }
+    }
+
+    @Override
+    protected String updateUnityCommandLineArguments(String cmdLine) {
+        String base = (cmdLine == null) ? "" : cmdLine;
+        if (!base.contains("-force-vulkan")) {
+            base = base.isEmpty() ? "-force-vulkan" : (base + " -force-vulkan");
+        }
+        return base;
+    }
+
+    private int gpButtons = 0;
+    private int gpLT = 0, gpRT = 0;
+    private int gpLX = 0, gpLY = 0, gpRX = 0, gpRY = 0;
+    private boolean gpHatActive = false;
+    private int gpKeyLogs = 0;
+
+    private static boolean isGamepadEvent(int source) {
+        return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+            || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
+    }
+
+    private static int axisToShort(float v) {
+        if (v > 1.0f) v = 1.0f;
+        else if (v < -1.0f) v = -1.0f;
+        int s = Math.round(v * 32767.0f);
+        if (s > 32767) s = 32767;
+        else if (s < -32768) s = -32768;
+        return s;
+    }
+
+    private static int triggerToByte(float v) {
+        if (v < 0.0f) v = 0.0f;
+        else if (v > 1.0f) v = 1.0f;
+        return Math.round(v * 255.0f);
+    }
+
+    private void pushGamepadState() {
+        Schedule1Bridge.nativeUpdateGamepad(gpButtons, gpLT, gpRT, gpLX, gpLY, gpRX, gpRY);
+    }
+
+    private void detectInitialGamepad() {
+        try {
+            for (int id : InputDevice.getDeviceIds()) {
+                if (id < 0) continue;
+                InputDevice dev = InputDevice.getDevice(id);
+                if (dev != null && ((dev.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+                        || (dev.getSources() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)) {
+                    Log.i(TAG, "Detected Android gamepad at startup: id=" + id + " name='" + dev.getName() + "'");
+                    pushGamepadState();
+                    return;
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "detectInitialGamepad failed: " + t);
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (isGamepadEvent(event.getSource())) {
+            int action = event.getAction();
+            boolean down = (action == KeyEvent.ACTION_DOWN);
+            boolean up = (action == KeyEvent.ACTION_UP);
+            if (down || up) {
+                int bit = 0;
+                int kc = event.getKeyCode();
+                switch (kc) {
+                    case KeyEvent.KEYCODE_DPAD_UP:       bit = 0x0001; break;
+                    case KeyEvent.KEYCODE_DPAD_DOWN:     bit = 0x0002; break;
+                    case KeyEvent.KEYCODE_DPAD_LEFT:     bit = 0x0004; break;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:    bit = 0x0008; break;
+                    case KeyEvent.KEYCODE_BUTTON_START:  bit = 0x0010; break;
+                    case KeyEvent.KEYCODE_BUTTON_SELECT:
+                    case KeyEvent.KEYCODE_BACK:          bit = 0x0020; break;
+                    case KeyEvent.KEYCODE_BUTTON_THUMBL: bit = 0x0040; break;
+                    case KeyEvent.KEYCODE_BUTTON_THUMBR: bit = 0x0080; break;
+                    case KeyEvent.KEYCODE_BUTTON_L1:     bit = 0x0100; break;
+                    case KeyEvent.KEYCODE_BUTTON_R1:     bit = 0x0200; break;
+                    case KeyEvent.KEYCODE_BUTTON_A:      bit = 0x1000; break;
+                    case KeyEvent.KEYCODE_BUTTON_B:      bit = 0x2000; break;
+                    case KeyEvent.KEYCODE_BUTTON_X:      bit = 0x4000; break;
+                    case KeyEvent.KEYCODE_BUTTON_Y:      bit = 0x8000; break;
+                    case KeyEvent.KEYCODE_BUTTON_L2:
+                        gpLT = down ? 255 : 0;
+                        pushGamepadState();
+                        return true;
+                    case KeyEvent.KEYCODE_BUTTON_R2:
+                        gpRT = down ? 255 : 0;
+                        pushGamepadState();
+                        return true;
+                    default:
+                        break;
+                }
+                if (bit != 0) {
+                    if (event.getRepeatCount() == 0) {
+                        if (down) gpButtons |= bit;
+                        else gpButtons &= ~bit;
+                        if (gpKeyLogs < 8) {
+                            gpKeyLogs++;
+                            Log.i(TAG, "[gamepad] Java key kc=" + kc + " down=" + down + " btn=0x" + Integer.toHexString(gpButtons));
+                        }
+                        pushGamepadState();
+                    }
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                && event.getAction() == MotionEvent.ACTION_MOVE) {
+            float lx = event.getAxisValue(MotionEvent.AXIS_X);
+            float ly = -event.getAxisValue(MotionEvent.AXIS_Y);
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z);
+            float ry = -event.getAxisValue(MotionEvent.AXIS_RZ);
+            float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                                event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                                event.getAxisValue(MotionEvent.AXIS_GAS));
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
+            float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+
+            gpLX = axisToShort(lx);
+            gpLY = axisToShort(ly);
+            gpRX = axisToShort(rx);
+            gpRY = axisToShort(ry);
+            gpLT = triggerToByte(lt);
+            gpRT = triggerToByte(rt);
+
+            if (hx != 0.0f || hy != 0.0f || gpHatActive) {
+                gpButtons &= ~0x000F;
+                if (hy < -0.5f) gpButtons |= 0x0001;
+                if (hy >  0.5f) gpButtons |= 0x0002;
+                if (hx < -0.5f) gpButtons |= 0x0004;
+                if (hx >  0.5f) gpButtons |= 0x0008;
+                gpHatActive = (hx != 0.0f || hy != 0.0f);
+            }
+
+            pushGamepadState();
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        String dll = getIntent().getStringExtra("s1_dll");
+        String data = getIntent().getStringExtra("s1_data");
+        if (dll != null && data != null) {
+            ensureStreamingAssetsExtracted(data);
+            Schedule1Bridge.nativeConfigure(dll, data);
+        }
+        detectInitialGamepad();
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override
+    protected void onPause() {
+        try {
+            Schedule1Bridge.nativeFlushJitCache();
+        } catch (Throwable t) {
+            Log.w(TAG, "nativeFlushJitCache onPause failed: " + t);
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            Schedule1Bridge.nativeFlushJitCache();
+        } catch (Throwable t) {
+            Log.w(TAG, "nativeFlushJitCache onDestroy failed: " + t);
+        }
+        super.onDestroy();
+    }
+}
