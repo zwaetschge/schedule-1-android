@@ -27,6 +27,7 @@ static uint64_t g_va_string_length = 0;
 static uint64_t g_va_string_chars = 0;
 static uint64_t g_va_runtime_invoke = 0;
 static uint64_t g_va_gc_disable = 0;
+static uint64_t g_va_raise_exception = 0;
 
 /* Auto-generated iCall ABI table (tools/gen_icall_bridge.py) */
 typedef struct {
@@ -532,9 +533,13 @@ int s1_invoke_native_icall(SeCpu *c, size_t idx) {
                    (unsigned long long)ex);
         }
         c->r[1] = ex;
-        c->rip = UINT64_C(0x180337880);
+        if (!g_va_raise_exception) {
+            c->error = SE_TARGET;
+            return SE_TARGET;
+        }
+        c->rip = g_va_raise_exception;
         extern int s1_dispatch_target(SeCpu *c, uint64_t target);
-        return s1_dispatch_target(c, UINT64_C(0x180337880));
+        return s1_dispatch_target(c, g_va_raise_exception);
     }
 
     if (ret_kind == 'F') {
@@ -610,6 +615,7 @@ static S1Runtime *ensure_runtime(void) {
             g_va_string_chars     = s1_resolve_pe_export(g_rt, "il2cpp_string_chars");
             g_va_runtime_invoke   = s1_resolve_pe_export(g_rt, "il2cpp_runtime_invoke");
             g_va_gc_disable       = s1_resolve_pe_export(g_rt, "il2cpp_gc_disable");
+            g_va_raise_exception  = s1_resolve_pe_export(g_rt, "il2cpp_raise_exception");
             uint64_t rax = 0, steps = 0;
             uint64_t ep = s1_runtime_entry_point(g_rt);
             uint64_t base = s1_runtime_image_base(g_rt);

@@ -1093,12 +1093,23 @@ public class LauncherActivity extends Activity {
                     throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
                 }
 
+                String gaId = findChildDocumentId(treeUri, gameDirId, "GameAssembly.dll");
+                File existingGa = getGameAssemblyFile();
+                if (gaId == null && (!existingGa.isFile() || existingGa.length() == 0)) {
+                    throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
+                }
+
                 long[] stats = new long[]{0L, System.nanoTime(), System.nanoTime()};
                 byte[] buf = new byte[256 * 1024];
 
-                String gaId = findChildDocumentId(treeUri, gameDirId, "GameAssembly.dll");
                 if (gaId != null) {
                     copySafFile(treeUri, gaId, new File(stageDir, "GameAssembly.dll"), "GameAssembly.dll", buf, stats);
+                } else {
+                    try (InputStream is = new java.io.FileInputStream(existingGa);
+                         FileOutputStream fos = new FileOutputStream(new File(stageDir, "GameAssembly.dll"))) {
+                        int n;
+                        while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                    }
                 }
 
                 File stagedData = new File(stageDir, "Schedule I_Data");

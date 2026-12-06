@@ -439,10 +439,18 @@ static int host_cpuid(void *ctx, uint32_t leaf, uint32_t subleaf, uint32_t out[4
         memcpy(&out[3], "ineI", 4);
         memcpy(&out[2], "ntel", 4);
     } else if (leaf == 1) {
+#ifdef S1_LAZY_JIT
+        /* Report SSE/SSE2/SSE3/SSSE3/SSE4.1/POPCNT/CMPXCHG16B; omit SSE4.2 & AVX/OSXSAVE
+         * so MSVC CRT / Unity never selects pcmpistri/crc32/AVX paths in Lazy JIT mode. */
+        out[0] = 0x000206A7u;
+        out[1] = 0x00100800u;
+        out[2] = (1u << 0) | (1u << 9) | (1u << 13) | (1u << 19) | (1u << 23);
+#else
         /* Report SSE/SSE2/SSE3/SSSE3/SSE4.1/SSE4.2/POPCNT/CMPXCHG16B, NO AVX/OSXSAVE */
         out[0] = 0x000206A7u;
         out[1] = 0x00100800u;
         out[2] = (1u << 0) | (1u << 9) | (1u << 13) | (1u << 19) | (1u << 20) | (1u << 23);
+#endif
         out[3] = (1u << 0) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24) | (1u << 25) | (1u << 26);
     } else if (leaf == 7) {
         out[0] = out[1] = out[2] = out[3] = 0;
