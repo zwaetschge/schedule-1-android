@@ -70,6 +70,7 @@ public class LauncherActivity extends Activity {
     private static final int REQ_IMPORT_FOLDER = 1001;
     private static final int REQ_IMPORT_ZIP_OR_OBB = 1002;
     private static final int REQ_IMPORT_VK_DRIVER = 1003;
+    private static final int REQ_EXPORT_LOG = 1004;
     private static final int DEFAULT_MP_PORT = 27060;
     private static final int LAN_BEACON_PORT = 27061;
     private static final String PREFS_NAME = "s1_launcher_prefs";
@@ -83,6 +84,7 @@ public class LauncherActivity extends Activity {
     private Button importZipObbBtn;
     private Button selfTestBtn;
     private Button copyLogBtn;
+    private Button exportLogBtn;
     private Button clearCacheBtn;
     private Button rescanBtn;
 
@@ -245,9 +247,21 @@ public class LauncherActivity extends Activity {
         selfTestBtn.setOnClickListener(v -> runSelfTestAsync());
         diagCol.addView(selfTestBtn);
 
-        copyLogBtn = makeButton(getString(R.string.btn_copy_log), "#475569");
+        LinearLayout logRow = new LinearLayout(this);
+        logRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams logRowLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        logRowLp.topMargin = dp(10);
+        logRow.setLayoutParams(logRowLp);
+
+        copyLogBtn = makeRowButton(getString(R.string.btn_copy_log), "#475569", 0, dp(6));
         copyLogBtn.setOnClickListener(v -> copyDiagnosticLog());
-        diagCol.addView(copyLogBtn);
+        logRow.addView(copyLogBtn);
+
+        exportLogBtn = makeRowButton(getString(R.string.btn_export_log), "#1D4ED8", dp(6), 0);
+        exportLogBtn.setOnClickListener(v -> startExportLog());
+        logRow.addView(exportLogBtn);
+        diagCol.addView(logRow);
 
         LinearLayout utilRow = new LinearLayout(this);
         utilRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -372,17 +386,38 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    private void copyDiagnosticLog() {
+    private static String probeGpuLabel() {
+        try {
+            String g = Schedule1Bridge.nativeGetGpuSummary();
+            if (g != null && !g.trim().isEmpty()) return g.trim();
+        } catch (Throwable ignored) {}
+        try {
+            File f = new File("/sys/class/kgsl/kgsl-3d0/gpu_model");
+            if (f.isFile() && f.canRead()) {
+                try (BufferedReader br = new BufferedReader(new java.io.FileReader(f))) {
+                    String line = br.readLine();
+                    if (line != null && !line.trim().isEmpty()) return line.trim();
+                }
+            }
+        } catch (Throwable ignored) {}
+        String soc = Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : "";
+        return (soc != null && !soc.isEmpty()) ? (Build.HARDWARE + " (" + soc + ")") : Build.HARDWARE;
+    }
+
+    private String buildDiagnosticLog(boolean fullForExport) {
         VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
-        String verName = "0.4.2-lazy";
+        String verName = "0.4.3-lazy";
         try {
             verName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}
+        boolean aot = Schedule1UnityActivity.hasBundledAot(this);
         StringBuilder sb = new StringBuilder();
         sb.append("=== Schedule I Android Diagnostic Header ===\n");
-        sb.append("APK: ").append(verName).append(" (").append(getPackageName()).append(")\n");
+        sb.append("APK: ").append(verName).append(" (").append(getPackageName())
+          .append(", ").append(aot ? "AOT+JIT" : "Lazy JIT").append(")\n");
         sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
           .append(" (Android ").append(Build.VERSION.RELEASE).append(", API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("GPU: ").append(probeGpuLabel()).append("\n");
         sb.append("Vulkan Driver: ").append(VulkanDriverManager.describeActive(this, vkCfg)).append("\n");
         sb.append("OBB: ").append(getMainObbFile().exists() ? formatBytes(getMainObbFile().length()) : "MISSING")
           .append(" | GA: ").append(getGameAssemblyFile().exists() ? formatBytes(getGameAssemblyFile().length()) : "MISSING").append("\n");
@@ -390,9 +425,30 @@ public class LauncherActivity extends Activity {
         if (logView.getVisibility() == View.VISIBLE && logView.getText().length() > 0) {
             sb.append(logView.getText()).append("\n\n");
         }
+        File[] extraLogs = new File[] {
+            new File(gameRootDir, "runtime.log"),
+            new File(getGameDataDir(), "Player.log")
+        };
+        long maxBytes = fullForExport ? (4L * 1024L * 1024L) : (256L * 1024L);
+        for (File lf : extraLogs) {
+            if (lf.isFile() && lf.length() > 0) {
+                try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(lf, "r")) {
+                    long len = raf.length();
+                    long start = Math.max(0L, len - maxBytes);
+                    raf.seek(start);
+                    byte[] buf = new byte[(int) (len - start)];
+                    raf.readFully(buf);
+                    sb.append("--- ").append(lf.getName()).append(" ---\n");
+                    for (String line : new String(buf, StandardCharsets.UTF_8).split("\n")) {
+                        if (line.contains("VirtualFree") || line.contains("DeleteCriticalSection")) continue;
+                        sb.append(line).append('\n');
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
         try {
             Process p = Runtime.getRuntime().exec(new String[]{
-                "logcat", "-d", "-t", "250", "-s",
+                "logcat", "-d", "-t", fullForExport ? "500" : "250", "-s",
                 "ScheduleI-Recomp:V", "Unity:V", "AndroidRuntime:E", "DEBUG:V", "libc:V"
             });
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -404,11 +460,28 @@ public class LauncherActivity extends Activity {
                 }
             }
         } catch (Throwable ignored) {}
+        return sb.toString();
+    }
+
+    private void copyDiagnosticLog() {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("Schedule I Android Log", sb.toString()));
+            cm.setPrimaryClip(ClipData.newPlainText("Schedule I Android Log", buildDiagnosticLog(false)));
         }
         Toast.makeText(this, R.string.msg_log_copied, Toast.LENGTH_SHORT).show();
+    }
+
+    private void startExportLog() {
+        String ts = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date());
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, "schedule1-log-" + ts + ".txt");
+        try {
+            startActivityForResult(intent, REQ_EXPORT_LOG);
+        } catch (ActivityNotFoundException e) {
+            hideProgress(getString(R.string.progress_picker_unavailable));
+        }
     }
 
     private void buildMultiplayerSection(LinearLayout root) {
@@ -970,6 +1043,28 @@ public class LauncherActivity extends Activity {
             return;
         }
         Uri uri = data.getData();
+        if (requestCode == REQ_EXPORT_LOG) {
+            final String content = buildDiagnosticLog(true);
+            new Thread(() -> {
+                String err = null;
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os == null) throw new java.io.IOException("cannot open output stream");
+                    os.write(content.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                } catch (Throwable t) {
+                    err = t.getMessage();
+                }
+                final String fErr = err;
+                runOnUiThread(() -> {
+                    if (fErr == null) {
+                        Toast.makeText(this, R.string.msg_log_exported, Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, getString(R.string.err_log_export_failed, fErr), Toast.LENGTH_LONG).show();
+                    }
+                });
+            }, "s1-log-export").start();
+            return;
+        }
         if (requestCode == REQ_IMPORT_VK_DRIVER) {
             setBusy(true);
             showProgress(getString(R.string.progress_detecting_archive), 0, true);
