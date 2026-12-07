@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.schedule1.recomp"
     android:versionCode="1"
-    android:versionName="0.4.1-lazy">
+    android:versionName="0.4.2-lazy">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
 
@@ -36,6 +36,7 @@
 
         <activity
             android:name="com.schedule1.recomp.Schedule1UnityActivity"
+            android:process=":game"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:launchMode="singleTask"

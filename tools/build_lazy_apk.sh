@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-0.4.1}"
+VERSION="${VERSION:-0.4.2}"
 UNITY_VER="${UNITY_VER:-2022.3.62f2}"
 UNITY_DIR="${UNITY_DIR:-${ROOT}/third_party/unity-${UNITY_VER}/android}"
 BUILD_DIR="${ROOT}/build/android-lazy"
@@ -48,7 +48,30 @@ echo "[lazy-apk] 1/6 Building Rust Cranelift ARM64 JIT staticlib (aarch64-linux-
 JIT_LIB="${ROOT}/jit/target/aarch64-linux-android/release/libs1jit.a"
 ls -lh "${JIT_LIB}"
 
-echo "[lazy-apk] 2/6 Cross-compiling clean-room Lazy JIT libil2cpp.so (arm64-v8a, 16-KB page aligned)..."
+echo "[lazy-apk] 2/6 Cross-compiling clean-room Lazy JIT libil2cpp.so + libadrenotools (arm64-v8a, 16-KB page aligned)..."
+ADRENO_SRC="${ROOT}/third_party/libadrenotools"
+if [[ ! -f "${ADRENO_SRC}/CMakeLists.txt" ]]; then
+    mkdir -p "${ROOT}/third_party"
+    git clone --depth 1 --recursive https://github.com/bylaws/libadrenotools.git "${ADRENO_SRC}"
+fi
+ADRENO_BD="${BUILD_DIR}/adrenotools"
+CMAKE="$(ls -d "${ANDROID_SDK}"/cmake/*/bin/cmake 2>/dev/null | sort -V | tail -n 1 || command -v cmake)"
+NINJA="$(ls -d "${ANDROID_SDK}"/cmake/*/bin/ninja 2>/dev/null | sort -V | tail -n 1 || command -v ninja)"
+"${CMAKE}" -S "${ADRENO_SRC}" -B "${ADRENO_BD}" -G Ninja \
+    -DCMAKE_MAKE_PROGRAM="${NINJA}" \
+    -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK}/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 \
+    -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+    > "${BUILD_DIR}/adrenotools.cmake.log" 2>&1 || { tail -30 "${BUILD_DIR}/adrenotools.cmake.log"; exit 1; }
+"${NINJA}" -C "${ADRENO_BD}" -j8 adrenotools main_hook file_redirect_hook gsl_alloc_hook hook_impl
+for h in libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so libhook_impl.so; do
+    HSRC="$(find "${ADRENO_BD}" -name "$h" | head -n 1)"
+    [[ -n "${HSRC}" ]] && "${STRIP}" --strip-unneeded -o "${BUILD_DIR}/jni/arm64-v8a/$h" "${HSRC}"
+done
+ADRENO_A="$(find "${ADRENO_BD}" -name libadrenotools.a | head -n 1)"
+NSBYPASS_A="$(find "${ADRENO_BD}" -name liblinkernsbypass.a | head -n 1)"
+
 CFLAGS=(
     -O2 -fPIC -fvisibility=hidden -pthread
     -DS1_LAZY_JIT=1
@@ -69,15 +92,22 @@ for src in "${SRCS[@]}"; do
     "${CC_ARM64}" "${CFLAGS[@]}" -c "${src}" -o "${obj}"
     OBJS+=("${obj}")
 done
+"${CXX_ARM64}" -O2 -fPIC -fvisibility=hidden -std=c++17 -DS1_ADRENOTOOLS=1 \
+    -I"${ADRENO_SRC}/include" \
+    -c "${ROOT}/runtime/s1_vk_driver.cpp" -o "${BUILD_DIR}/obj/s1_vk_driver.o"
+OBJS+=("${BUILD_DIR}/obj/s1_vk_driver.o")
 
 LIB_IL2CPP="${BUILD_DIR}/jni/arm64-v8a/libil2cpp.so"
-"${CC_ARM64}" -shared -Wl,-soname,libil2cpp.so \
+"${CXX_ARM64}" -shared -Wl,-soname,libil2cpp.so \
     -Wl,-z,max-page-size=16384 \
     -Wl,-z,common-page-size=16384 \
     -Wl,--gc-sections \
+    -Wl,--exclude-libs,libadrenotools.a:liblinkernsbypass.a \
+    -static-libstdc++ \
     "${OBJS[@]}" \
     "${JIT_LIB}" \
-    -llog -lm -ldl \
+    "${ADRENO_A}" "${NSBYPASS_A}" \
+    -landroid -llog -lm -ldl \
     -o "${LIB_IL2CPP}"
 "${STRIP}" --strip-unneeded "${LIB_IL2CPP}"
 
@@ -219,6 +249,9 @@ cp -f "${BUILD_DIR}/jni/arm64-v8a/libil2cpp.so" "${STAGE}/lib/arm64-v8a/libil2cp
 cp -f "${BUILD_DIR}/jni/arm64-v8a/libs1repack.so" "${STAGE}/lib/arm64-v8a/libs1repack.so"
 cp -f "${BUILD_DIR}/jni/arm64-v8a/libunity.so" "${STAGE}/lib/arm64-v8a/libunity.so"
 cp -f "${BUILD_DIR}/jni/arm64-v8a/libmain.so" "${STAGE}/lib/arm64-v8a/libmain.so"
+for h in libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so libhook_impl.so; do
+    cp -f "${BUILD_DIR}/jni/arm64-v8a/$h" "${STAGE}/lib/arm64-v8a/$h"
+done
 
 python3 - "${BUILD_DIR}/unsigned.apk" "${STAGE}" <<'PY'
 import os, sys, zipfile
@@ -237,7 +270,8 @@ with zipfile.ZipFile(apk_path, "a") as zf:
     zf.writestr("assets/bin/Data/unity_app_guid", b"5363686564756c65495265636f6d7031", compress_type=zipfile.ZIP_STORED)
     zf.writestr("assets/bin/Data/boot.config", boot_cfg, compress_type=zipfile.ZIP_STORED)
     zf.write(os.path.join(stage_dir, "classes.dex"), "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
-    for so in ("libil2cpp.so", "libs1repack.so", "libunity.so", "libmain.so"):
+    for so in ("libil2cpp.so", "libs1repack.so", "libunity.so", "libmain.so",
+               "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so", "libhook_impl.so"):
         p = os.path.join(stage_dir, "lib", "arm64-v8a", so)
         zf.write(p, f"lib/arm64-v8a/{so}", compress_type=zipfile.ZIP_STORED)
 PY
@@ -263,12 +297,16 @@ if [[ ! -f "${KEYSTORE}" ]]; then
 fi
 
 "${BUILD_TOOLS}/apksigner" sign \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
+    --v4-signing-enabled false \
     --ks "${KEYSTORE}" \
     --ks-key-alias "${KEY_ALIAS}" \
     --ks-pass "pass:${KEY_PASS}" \
     --key-pass "pass:${KEY_PASS}" \
     --out "${APK_OUT}" \
     "${BUILD_DIR}/aligned.apk"
+rm -f "${APK_OUT}.idsig"
 
 "${BUILD_TOOLS}/apksigner" verify --verbose "${APK_OUT}" | head -n 12
 echo "[lazy-apk] SUCCESS: ${APK_OUT} ($(ls -lh "${APK_OUT}" | awk '{print $5}'))"

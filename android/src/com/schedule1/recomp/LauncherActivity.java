@@ -2,6 +2,8 @@ package com.schedule1.recomp;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,6 +13,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
@@ -27,11 +30,14 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.BufferedInputStream;
+import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -63,6 +69,7 @@ import java.util.zip.ZipInputStream;
 public class LauncherActivity extends Activity {
     private static final int REQ_IMPORT_FOLDER = 1001;
     private static final int REQ_IMPORT_ZIP_OR_OBB = 1002;
+    private static final int REQ_IMPORT_VK_DRIVER = 1003;
     private static final int DEFAULT_MP_PORT = 27060;
     private static final int LAN_BEACON_PORT = 27061;
     private static final String PREFS_NAME = "s1_launcher_prefs";
@@ -75,8 +82,16 @@ public class LauncherActivity extends Activity {
     private Button importFolderBtn;
     private Button importZipObbBtn;
     private Button selfTestBtn;
+    private Button copyLogBtn;
     private Button clearCacheBtn;
     private Button rescanBtn;
+
+    /* Vulkan Driver UI */
+    private Spinner vkDriverSpinner;
+    private Button vkImportBtn;
+    private Button vkRemoveBtn;
+    private List<VulkanDriverManager.Option> vkOptions;
+    private boolean vkSpinnerBinding = false;
 
     /* Multiplayer UI */
     private EditText mpNameEdit;
@@ -214,6 +229,9 @@ public class LauncherActivity extends Activity {
 
         root.addView(btnCol);
 
+        /* ---- Vulkan Driver Section ---- */
+        buildVulkanDriverSection(root);
+
         /* ---- Multiplayer Section (LAN / Custom Relay Server) ---- */
         buildMultiplayerSection(root);
 
@@ -225,6 +243,10 @@ public class LauncherActivity extends Activity {
         selfTestBtn = makeButton(getString(R.string.btn_selftest), "#0F766E");
         selfTestBtn.setOnClickListener(v -> runSelfTestAsync());
         diagCol.addView(selfTestBtn);
+
+        copyLogBtn = makeButton(getString(R.string.btn_copy_log), "#475569");
+        copyLogBtn.setOnClickListener(v -> copyDiagnosticLog());
+        diagCol.addView(copyLogBtn);
 
         LinearLayout utilRow = new LinearLayout(this);
         utilRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -264,6 +286,128 @@ public class LauncherActivity extends Activity {
         if (getIntent() != null && getIntent().getBooleanExtra("auto_launch", false) && playBtn.isEnabled()) {
             launchUnity("", DEFAULT_MP_PORT, 0L);
         }
+    }
+
+    private void buildVulkanDriverSection(LinearLayout root) {
+        TextView vkHeading = new TextView(this);
+        vkHeading.setText(R.string.vk_section_title);
+        vkHeading.setTextColor(Color.parseColor("#CBD5E1"));
+        vkHeading.setTextSize(13f);
+        vkHeading.setTypeface(Typeface.DEFAULT_BOLD);
+        vkHeading.setPadding(0, dp(18), 0, dp(6));
+        root.addView(vkHeading);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedRect("#131D26", "#233240", dp(10)));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        vkDriverSpinner = new Spinner(this);
+        vkDriverSpinner.setBackground(roundedRect("#1E293B", "#334155", dp(6)));
+        vkDriverSpinner.setPadding(dp(8), dp(6), dp(8), dp(6));
+        vkDriverSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (view instanceof TextView) ((TextView) view).setTextColor(Color.WHITE);
+                if (vkSpinnerBinding || vkOptions == null || pos < 0 || pos >= vkOptions.size()) return;
+                VulkanDriverManager.setMode(LauncherActivity.this, PREFS_NAME, vkOptions.get(pos).mode);
+                refreshStatus();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        card.addView(vkDriverSpinner);
+
+        LinearLayout vkBtnRow = new LinearLayout(this);
+        vkBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = dp(10);
+        vkBtnRow.setLayoutParams(brLp);
+
+        vkImportBtn = makeRowButton(getString(R.string.vk_btn_import), "#0369A1", 0, dp(6));
+        vkImportBtn.setOnClickListener(v -> startVkDriverPicker());
+        vkBtnRow.addView(vkImportBtn);
+
+        vkRemoveBtn = makeRowButton(getString(R.string.vk_btn_remove), "#7F1D1D", dp(6), 0);
+        vkRemoveBtn.setOnClickListener(v -> {
+            VulkanDriverManager.removeCustomDriver(this, PREFS_NAME);
+            refreshVulkanDriverUi();
+            hideProgress(getString(R.string.vk_status_removed));
+            refreshStatus();
+        });
+        vkBtnRow.addView(vkRemoveBtn);
+
+        card.addView(vkBtnRow);
+        root.addView(card);
+        refreshVulkanDriverUi();
+    }
+
+    private void refreshVulkanDriverUi() {
+        if (vkDriverSpinner == null) return;
+        VulkanDriverManager.Config cfg = VulkanDriverManager.load(this, PREFS_NAME);
+        vkOptions = VulkanDriverManager.buildOptions(this, cfg);
+        String[] labels = new String[vkOptions.size()];
+        int sel = 0;
+        for (int i = 0; i < vkOptions.size(); i++) {
+            labels[i] = vkOptions.get(i).label;
+            if (vkOptions.get(i).mode.equals(cfg.mode)) sel = i;
+        }
+        vkSpinnerBinding = true;
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, labels);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        vkDriverSpinner.setAdapter(ad);
+        vkDriverSpinner.setSelection(sel, false);
+        vkSpinnerBinding = false;
+        if (vkRemoveBtn != null) vkRemoveBtn.setEnabled(VulkanDriverManager.hasCustomDriver(cfg));
+    }
+
+    private void startVkDriverPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_IMPORT_VK_DRIVER);
+        } catch (ActivityNotFoundException e) {
+            hideProgress(getString(R.string.progress_picker_unavailable));
+        }
+    }
+
+    private void copyDiagnosticLog() {
+        VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
+        String verName = "0.4.2-lazy";
+        try {
+            verName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) {}
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== Schedule I Android Diagnostic Header ===\n");
+        sb.append("APK: ").append(verName).append(" (").append(getPackageName()).append(")\n");
+        sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+          .append(" (Android ").append(Build.VERSION.RELEASE).append(", API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Vulkan Driver: ").append(VulkanDriverManager.describeActive(this, vkCfg)).append("\n");
+        sb.append("OBB: ").append(getMainObbFile().exists() ? formatBytes(getMainObbFile().length()) : "MISSING")
+          .append(" | GA: ").append(getGameAssemblyFile().exists() ? formatBytes(getGameAssemblyFile().length()) : "MISSING").append("\n");
+        sb.append("Status:\n").append(statusView.getText()).append("\n\n");
+        if (logView.getVisibility() == View.VISIBLE && logView.getText().length() > 0) {
+            sb.append(logView.getText()).append("\n\n");
+        }
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{
+                "logcat", "-d", "-t", "250", "-s",
+                "ScheduleI-Recomp:V", "Unity:V", "AndroidRuntime:E", "DEBUG:V", "libc:V"
+            });
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                sb.append("--- logcat ---\n");
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.contains("VirtualFree") || line.contains("DeleteCriticalSection")) continue;
+                    sb.append(line).append('\n');
+                }
+            }
+        } catch (Throwable ignored) {}
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("Schedule I Android Log", sb.toString()));
+        }
+        Toast.makeText(this, R.string.msg_log_copied, Toast.LENGTH_SHORT).show();
     }
 
     private void buildMultiplayerSection(LinearLayout root) {
@@ -777,6 +921,8 @@ public class LauncherActivity extends Activity {
         sb.append(getString(R.string.label_runtime)).append(": ").append(modeText).append('\n');
         sb.append("  ").append(buildInfo).append("\n\n");
         sb.append(getString(R.string.label_lan_ip)).append(": ").append(getDeviceLanIp()).append(":").append(DEFAULT_MP_PORT).append('\n');
+        sb.append(getString(R.string.vk_section_title)).append(": ")
+          .append(VulkanDriverManager.describeActive(this, VulkanDriverManager.load(this, PREFS_NAME))).append('\n');
         sb.append(getString(R.string.label_obb_file)).append(": ").append(obbVal).append('\n');
         sb.append(getString(R.string.label_game_assembly)).append(": ").append(gaVal).append('\n');
         sb.append(getString(R.string.label_metadata)).append(": ").append(metaVal).append('\n');
@@ -822,6 +968,25 @@ public class LauncherActivity extends Activity {
             return;
         }
         Uri uri = data.getData();
+        if (requestCode == REQ_IMPORT_VK_DRIVER) {
+            setBusy(true);
+            showProgress(getString(R.string.progress_detecting_archive), 0, true);
+            new Thread(() -> {
+                String okName = null, err = null;
+                try { okName = VulkanDriverManager.importFromUri(this, PREFS_NAME, uri); }
+                catch (Throwable t) { err = t.getMessage(); }
+                final String fName = okName, fErr = err;
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    refreshVulkanDriverUi();
+                    hideProgress(fName != null
+                        ? getString(R.string.vk_status_imported, fName)
+                        : getString(R.string.vk_err_import_failed, String.valueOf(fErr)));
+                    refreshStatus();
+                });
+            }).start();
+            return;
+        }
         if (requestCode == REQ_IMPORT_FOLDER) {
             importSteamFolderAsync(uri);
         } else if (requestCode == REQ_IMPORT_ZIP_OR_OBB) {
@@ -1258,6 +1423,11 @@ public class LauncherActivity extends Activity {
         String[] addrHp = parseHostPort(mpAddrEdit.getText().toString(), DEFAULT_MP_PORT);
 
         Intent i = new Intent(this, Schedule1UnityActivity.class);
+        VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
+        i.putExtra("s1_vk_mode", vkCfg.mode);
+        i.putExtra("s1_vk_dir", vkCfg.dir);
+        i.putExtra("s1_vk_lib", vkCfg.lib);
+        i.putExtra("s1_vk_name", vkCfg.name);
         i.putExtra("s1_dll", getGameAssemblyFile().getAbsolutePath());
         i.putExtra("s1_data", getGameDataDir().getAbsolutePath());
         i.putExtra("s1_mp_mode", mode);

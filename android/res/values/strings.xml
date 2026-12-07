@@ -81,4 +81,18 @@
     <string name="selftest_header">--- ARM64 IL2CPP Self-Test Result ---</string>
     <string name="cache_cleared">Cleared JIT cache (%1$d file(s) removed).</string>
     <string name="cache_already_empty">JIT cache is already empty.</string>
+
+    <string name="vk_section_title">Vulkan Driver</string>
+    <string name="vk_mode_auto">Auto</string>
+    <string name="vk_mode_turnip">Bundled Turnip</string>
+    <string name="vk_mode_system">System</string>
+    <string name="vk_mode_custom">Custom (%1$s)</string>
+    <string name="vk_btn_import">Import Driver (.zip / .so)</string>
+    <string name="vk_btn_remove">Remove Driver</string>
+    <string name="vk_status_imported">Custom Vulkan driver imported: %1$s</string>
+    <string name="vk_status_removed">Custom Vulkan driver removed (reset to Auto).</string>
+    <string name="vk_err_invalid_driver">Invalid Vulkan driver: select an Adrenotools .zip (meta.json + .so) or a .so driver library.</string>
+    <string name="vk_err_import_failed">Driver import failed: %1$s</string>
+    <string name="btn_copy_log">Copy Diagnostic Log</string>
+    <string name="msg_log_copied">Diagnostic log copied to clipboard.</string>
 </resources>

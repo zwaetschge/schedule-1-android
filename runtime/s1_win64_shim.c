@@ -3277,19 +3277,31 @@ S1Runtime *s1_runtime_create(const char *gameassembly_path, const char *data_dir
         add_region(rt, rt->heap_addr, rt->heap_size, rt->heap_arena, 1);
     }
 
-    /* Map GameAssembly.dll at its exact PE ImageBase (0x180000000) when available so
-     * Cranelift Lazy JIT runs with zero-overhead identity memory (guest VA == host ptr). */
-    void *mapped = mmap((void *)(uintptr_t)img_base, img_sz, PROT_READ | PROT_WRITE,
-                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    /* Map GameAssembly.dll at its exact PE ImageBase (0x180000000) using MAP_FIXED_NOREPLACE
+     * so Android ARM64 ASLR does not relocate it (identity_mem=1 is required for both the
+     * persistent JIT disk cache and libunity.so direct pointer dereferences). */
+    void *mapped = MAP_FAILED;
+#ifdef MAP_FIXED_NOREPLACE
+    mapped = mmap((void *)(uintptr_t)img_base, img_sz, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+#endif
+    if (mapped == MAP_FAILED) {
+        mapped = mmap((void *)(uintptr_t)img_base, img_sz, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    }
     if (mapped != MAP_FAILED && (uint64_t)(uintptr_t)mapped == img_base) {
         rt->image_bytes = (uint8_t *)mapped;
         rt->image_mmapped = 1;
         rt->identity_mem = 1;
+        S1_SHIM_LOG("[pe] Mapped GameAssembly.dll at exact ImageBase 0x%llx (%u B, identity_mem=1)",
+                    (unsigned long long)img_base, img_sz);
     } else {
         if (mapped != MAP_FAILED) munmap(mapped, img_sz);
         rt->image_bytes = (uint8_t *)calloc(1, img_sz);
         rt->image_mmapped = 0;
         rt->identity_mem = 0;
+        S1_SHIM_LOG("[pe] WARNING: failed to reserve exact ImageBase 0x%llx (identity_mem=0)",
+                    (unsigned long long)img_base);
     }
     memcpy(rt->image_bytes, raw, hdr_sz < (uint32_t)file_sz ? hdr_sz : (size_t)file_sz);
     uint32_t sec_off = pe + 24 + opt_sz;

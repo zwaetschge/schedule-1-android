@@ -263,6 +263,29 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         int mpJoinPort = getIntent().getIntExtra("s1_mp_join_port", 27060);
         long mpJoinLobby = getIntent().getLongExtra("s1_mp_join_lobby", 0L);
 
+        String vkMode = getIntent().getStringExtra("s1_vk_mode");
+        String vkDir  = getIntent().getStringExtra("s1_vk_dir");
+        String vkLib  = getIntent().getStringExtra("s1_vk_lib");
+        String vkName = getIntent().getStringExtra("s1_vk_name");
+        String vkTemp = VulkanDriverManager.tempDir(this).getAbsolutePath();
+        try {
+            System.loadLibrary("unity");
+        } catch (Throwable t) {
+            Log.w(TAG, "Preload libunity failed: " + t);
+        }
+        try {
+            Schedule1Bridge.nativeConfigureVulkanDriver(
+                vkMode != null ? vkMode : "auto",
+                vkDir != null ? vkDir : "",
+                vkLib != null ? vkLib : "",
+                vkName != null ? vkName : "",
+                vkTemp
+            );
+            Log.i(TAG, Schedule1Bridge.nativeGetVulkanDriverSummary() + " | GPU: " + Schedule1Bridge.nativeGetGpuSummary());
+        } catch (Throwable t) {
+            Log.w(TAG, "nativeConfigureVulkanDriver failed: " + t);
+        }
+
         Schedule1Bridge.nativeConfigureMultiplayer(
             mpMode,
             mpName != null ? mpName : "Player",
@@ -301,5 +324,7 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
             Log.w(TAG, "cleanup onDestroy failed: " + t);
         }
         super.onDestroy();
+        // Isolated :game process — exit cleanly so relaunch never reuses stale IL2CPP/Unity state.
+        System.exit(0);
     }
 }

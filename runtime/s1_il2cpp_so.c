@@ -1150,6 +1150,41 @@ Java_com_schedule1_recomp_Schedule1Bridge_nativeShutdownMultiplayer(JNIEnv *env,
     s1_steam_shutdown_net();
 }
 
+extern void s1_vk_configure_driver(const char *mode, const char *drv_dir, const char *drv_lib,
+                                   const char *drv_name, const char *temp_dir);
+extern const char *s1_vk_driver_summary(void);
+extern const char *s1_vk_gpu_summary(void);
+
+JNIEXPORT void JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeConfigureVulkanDriver(
+    JNIEnv *env, jclass cls,
+    jstring j_mode, jstring j_dir, jstring j_lib, jstring j_name, jstring j_temp) {
+    (void)cls;
+    const char *mode = j_mode ? (*env)->GetStringUTFChars(env, j_mode, NULL) : "";
+    const char *dir  = j_dir  ? (*env)->GetStringUTFChars(env, j_dir, NULL)  : "";
+    const char *lib  = j_lib  ? (*env)->GetStringUTFChars(env, j_lib, NULL)  : "";
+    const char *name = j_name ? (*env)->GetStringUTFChars(env, j_name, NULL) : "";
+    const char *tmp  = j_temp ? (*env)->GetStringUTFChars(env, j_temp, NULL) : "";
+    s1_vk_configure_driver(mode, dir, lib, name, tmp);
+    if (j_mode) (*env)->ReleaseStringUTFChars(env, j_mode, mode);
+    if (j_dir)  (*env)->ReleaseStringUTFChars(env, j_dir, dir);
+    if (j_lib)  (*env)->ReleaseStringUTFChars(env, j_lib, lib);
+    if (j_name) (*env)->ReleaseStringUTFChars(env, j_name, name);
+    if (j_temp) (*env)->ReleaseStringUTFChars(env, j_temp, tmp);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeGetVulkanDriverSummary(JNIEnv *env, jclass cls) {
+    (void)cls;
+    return (*env)->NewStringUTF(env, s1_vk_driver_summary());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeGetGpuSummary(JNIEnv *env, jclass cls) {
+    (void)cls;
+    return (*env)->NewStringUTF(env, s1_vk_gpu_summary());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_schedule1_recomp_Schedule1Bridge_nativeRunBootSelfTest(
     JNIEnv *env, jclass cls, jstring j_dll, jstring j_data) {
