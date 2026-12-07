@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Schedule I</string>
+    <string name="game_view_content_description">Game view</string>
 
     <string name="launcher_title">Schedule I — Android Port</string>
     <string name="launcher_subtitle_lazy">Clean-Room ARM64 Lazy JIT (Cranelift) · Unity 2022.3 Vulkan</string>

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${VERSION:-0.4.2}"
+VERSION="${VERSION:-0.4.3}"
 UNITY_VER="${UNITY_VER:-2022.3.62f2}"
 UNITY_DIR="${UNITY_DIR:-${ROOT}/third_party/unity-${UNITY_VER}/android}"
 BUILD_DIR="${ROOT}/build/android-lazy"
