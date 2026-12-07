@@ -3316,6 +3316,26 @@ S1Runtime *s1_runtime_create(const char *gameassembly_path, const char *data_dir
     }
     free(raw);
 
+    /* Initialize Lazy JIT / AOT cache BEFORE IAT patching so pe_sha16 is 100% deterministic
+     * and matches offline AOT bundles compiled directly from GameAssembly.dll. */
+#ifdef S1_LAZY_JIT
+    {
+        char cdir[1200];
+        const char *env_cdir = getenv("S1_JIT_CACHE_DIR");
+        if (env_cdir && env_cdir[0]) {
+            snprintf(cdir, sizeof(cdir), "%s", env_cdir);
+        } else if (data_dir && data_dir[0]) {
+            snprintf(cdir, sizeof(cdir), "%s/../jit_cache", data_dir);
+        } else {
+            snprintf(cdir, sizeof(cdir), "/tmp/s1_jit_cache");
+        }
+        mkdir(cdir, 0777);
+        if (s1_jit_init(img_base, rt->image_bytes, img_sz, cdir, rt->identity_mem) != 0) {
+            S1_SHIM_LOG("[s1-jit] s1_jit_init FAILED");
+        }
+    }
+#endif
+
     /* Bind PE IAT imports: dynamic PE Import Directory in Lazy JIT mode, else static table */
 #ifdef S1_LAZY_JIT
     s1_bind_pe_imports_dynamic(rt, pe);
@@ -3340,24 +3360,6 @@ S1Runtime *s1_runtime_create(const char *gameassembly_path, const char *data_dir
     rt->unwind_img.exception_size = rd32(rt->image_bytes + pe + 24 + 112 + 3 * 8 + 4);
     rt->eh.image = rt->unwind_img;
     s1_detect_eh_handlers_dynamic(rt);
-
-#ifdef S1_LAZY_JIT
-    {
-        char cdir[1200];
-        const char *env_cdir = getenv("S1_JIT_CACHE_DIR");
-        if (env_cdir && env_cdir[0]) {
-            snprintf(cdir, sizeof(cdir), "%s", env_cdir);
-        } else if (data_dir && data_dir[0]) {
-            snprintf(cdir, sizeof(cdir), "%s/../jit_cache", data_dir);
-        } else {
-            snprintf(cdir, sizeof(cdir), "/tmp/s1_jit_cache");
-        }
-        mkdir(cdir, 0777);
-        if (s1_jit_init(img_base, rt->image_bytes, img_sz, cdir, rt->identity_mem) != 0) {
-            S1_SHIM_LOG("[s1-jit] s1_jit_init FAILED");
-        }
-    }
-#endif
 
     /* Register PE image (writable so .data/.bss globals and CRT init work) */
     add_region(rt, img_base, img_sz, rt->image_bytes, 1);

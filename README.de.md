@@ -70,27 +70,43 @@ UNITY_ANDROID_DIR="/pfad/zu/Unity/Hub/Editor/2022.3.62f2/Editor/Data" \
   ./tools/fetch_unity_android.sh
 ```
 
-### 2. Clean-Room ARM64 Lazy-JIT-APK bauen
+### 2. Clean-Room ARM64 Lazy-JIT-APK bauen (ohne PC-Spieldateien beim Build)
 
 ```bash
 # Direkt lokal (mit Rust aarch64-linux-android, Android NDK r27+, SDK 35, JDK 17):
 ./build.sh --lazy
 
-# Oder reproduzierbar im Docker-Container:
+# Oder reproduzierbar im Docker-Container (Linux / Windows WSL2):
 docker build -t schedule1-build -f docker/Dockerfile .
 docker run --rm -v "$PWD:/w" -w /w schedule1-build bash /w/build.sh --lazy
 ```
 
-Ergebnis: `out/Schedule1-Android-Lazy-0.2.0.apk` (signiert & 16-KB-ausgerichtet).
+Ergebnis: `out/Schedule1-Android-Lazy-<version>.apk` (100 % Clean-Room, signiert & 16-KB-ausgerichtet).
 
-### 3. Linux x86-64 Lazy-JIT-Verifikationshost bauen & testen
+### 3. Self-Build ARM64 AOT-APK bauen (mit automatischem Lazy-JIT-Fallback)
+
+Für sofortigen Start ohne JIT-Warmup und maximale CPU-Performance auf älteren/Mittelklasse-SoCs kannst du deine eigene PC-Kopie (`GameAssembly.dll`) lokal zu optimiertem `aarch64-linux-android`-Maschinencode vorkompilieren und direkt in eine lokale AOT-APK packen (nicht-geerntete dynamische Sprungziele fallen automatisch auf den integrierten Cranelift Lazy JIT zurück):
+
+```bash
+# Direkt lokal:
+./build.sh --aot "/pfad/zu/Schedule I"
+
+# Oder reproduzierbar im Docker-Container (Linux / Windows WSL2):
+docker build -t schedule1-build -f docker/Dockerfile .
+docker run --rm -v "$PWD:/w" -v "/pfad/zu/Schedule I:/game:ro" -w /w \
+  schedule1-build bash /w/build.sh --aot /game
+```
+
+Ergebnis: `out/Schedule1-Android-AOT-<version>.apk` (signiert & 16-KB-ausgerichtet; lokale AOT-APKs mit Code aus deiner eigenen Spielkopie nicht weiterverteilen).
+
+### 4. Linux x86-64 Lazy-JIT-Verifikationshost bauen & testen
 
 ```bash
 ./build.sh --host
 ./build/host-lazy/s1-host-lazy "/pfad/zu/Schedule I/GameAssembly.dll" "/pfad/zu/Schedule I/Schedule I_Data"
 ```
 
-### 4. Clean-Tree- & Lokalisierungs-Audit
+### 5. Clean-Tree- & Lokalisierungs-Audit
 
 ```bash
 ./build.sh --audit

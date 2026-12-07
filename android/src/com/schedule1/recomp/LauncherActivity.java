@@ -164,8 +164,9 @@ public class LauncherActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
+        boolean bundledAot = Schedule1UnityActivity.hasBundledAot(this);
         TextView sub = new TextView(this);
-        sub.setText(lazyJitMode ? R.string.launcher_subtitle_lazy : R.string.launcher_subtitle_aot);
+        sub.setText((lazyJitMode && !bundledAot) ? R.string.launcher_subtitle_lazy : R.string.launcher_subtitle_aot);
         sub.setTextColor(Color.parseColor("#34D399"));
         sub.setTextSize(13f);
         sub.setPadding(0, dp(4), 0, dp(8));
@@ -898,7 +899,8 @@ public class LauncherActivity extends Activity {
         boolean hasMeta = meta.exists() && meta.length() > 0;
         boolean ready = hasObb && hasGa && hasMeta;
 
-        String modeText = getString(lazyJitMode ? R.string.label_mode_lazy : R.string.label_mode_aot);
+        String modeText = getString((lazyJitMode && !Schedule1UnityActivity.hasBundledAot(this))
+            ? R.string.label_mode_lazy : R.string.label_mode_aot);
         String obbVal = hasObb ? formatBytes(mainObb.length()) : getString(R.string.value_missing);
         String gaVal = hasGa ? formatBytes(ga.length())
             : getString(hasObb ? R.string.value_missing : R.string.value_auto_extract);

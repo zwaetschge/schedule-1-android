@@ -7,7 +7,12 @@ UNITY_VER="${UNITY_VER:-2022.3.62f2}"
 UNITY_DIR="${UNITY_DIR:-${ROOT}/third_party/unity-${UNITY_VER}/android}"
 BUILD_DIR="${ROOT}/build/android-lazy"
 OUT_DIR="${ROOT}/out"
-APK_OUT="${OUT_DIR}/Schedule1-Android-Lazy-${VERSION}.apk"
+AOT_DIR="${AOT_DIR:-}"
+if [[ -n "${AOT_DIR}" ]]; then
+    APK_OUT="${OUT_DIR}/Schedule1-Android-AOT-${VERSION}.apk"
+else
+    APK_OUT="${OUT_DIR}/Schedule1-Android-Lazy-${VERSION}.apk"
+fi
 
 bash "${ROOT}/tools/fetch_unity_android.sh"
 
@@ -43,7 +48,7 @@ echo "[lazy-apk] 1/6 Building Rust Cranelift ARM64 JIT staticlib (aarch64-linux-
     CC_aarch64_linux_android="${CC_ARM64}" \
     AR_aarch64_linux_android="${AR_ARM64}" \
     CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${CC_ARM64}" \
-    cargo build --release --target aarch64-linux-android
+    cargo build --release --target aarch64-linux-android --lib
 )
 JIT_LIB="${ROOT}/jit/target/aarch64-linux-android/release/libs1jit.a"
 ls -lh "${JIT_LIB}"
@@ -253,9 +258,9 @@ for h in libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so libhook_i
     cp -f "${BUILD_DIR}/jni/arm64-v8a/$h" "${STAGE}/lib/arm64-v8a/$h"
 done
 
-python3 - "${BUILD_DIR}/unsigned.apk" "${STAGE}" <<'PY'
-import os, sys, zipfile
-apk_path, stage_dir = sys.argv[1], sys.argv[2]
+python3 - "${BUILD_DIR}/unsigned.apk" "${STAGE}" "${AOT_DIR}" <<'PY'
+import glob, os, sys, zipfile
+apk_path, stage_dir, aot_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 boot_cfg = (
     b"gfx-enable-gfx-jobs=1\n"
     b"gfx-enable-native-gfx-jobs=1\n"
@@ -264,11 +269,16 @@ boot_cfg = (
     b"hdr-display-enabled=0\n"
     b"gc-max-time-slice=3\n"
 )
-with zipfile.ZipFile(apk_path, "a") as zf:
+with zipfile.ZipFile(apk_path, "a", allowZip64=True) as zf:
     # Required by Unity 2022.3.62f2 libunity.so MountObbs() to mount main.1.com.schedule1.recomp.obb
     zf.writestr("assets/unity_obb_guid", b"5363686564756c65495265636f6d7031", compress_type=zipfile.ZIP_STORED)
     zf.writestr("assets/bin/Data/unity_app_guid", b"5363686564756c65495265636f6d7031", compress_type=zipfile.ZIP_STORED)
     zf.writestr("assets/bin/Data/boot.config", boot_cfg, compress_type=zipfile.ZIP_STORED)
+    if aot_dir and os.path.isdir(aot_dir):
+        for bp in sorted(glob.glob(os.path.join(aot_dir, "*.bin"))):
+            bn = os.path.basename(bp)
+            zf.write(bp, f"assets/aot/{bn}", compress_type=zipfile.ZIP_STORED)
+            print(f"[aot-apk] Bundled assets/aot/{bn} ({os.path.getsize(bp) / (1024*1024):.1f} MiB)")
     zf.write(os.path.join(stage_dir, "classes.dex"), "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
     for so in ("libil2cpp.so", "libs1repack.so", "libunity.so", "libmain.so",
                "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so", "libhook_impl.so"):

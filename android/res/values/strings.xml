@@ -5,7 +5,7 @@
 
     <string name="launcher_title">Schedule I — Android Port</string>
     <string name="launcher_subtitle_lazy">Clean-Room ARM64 Lazy JIT (Cranelift) · Unity 2022.3 Vulkan</string>
-    <string name="launcher_subtitle_aot">ARM64 Static Recompilation · Unity 2022.3 Vulkan</string>
+    <string name="launcher_subtitle_aot">ARM64 AOT + Lazy JIT Fallback · Unity 2022.3 Vulkan</string>
     <string name="byog_notice">Bring Your Own Game: zero copyrighted game files are bundled in this APK. Simply select your Steam "Schedule I" game folder, a ZIP of it, or a pre-built OBB — shader &amp; asset conversion runs automatically on-device.</string>
 
     <string name="section_status">Installation &amp; Runtime Status</string>

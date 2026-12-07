@@ -70,27 +70,43 @@ UNITY_ANDROID_DIR="/path/to/Unity/Hub/Editor/2022.3.62f2/Editor/Data" \
   ./tools/fetch_unity_android.sh
 ```
 
-### 2. Build the Clean-Room ARM64 Lazy JIT APK
+### 2. Build the Clean-Room ARM64 Lazy JIT APK (No PC Game Files Needed)
 
 ```bash
 # Directly on a host with Rust (aarch64-linux-android), Android NDK r27+, SDK 35, JDK 17:
 ./build.sh --lazy
 
-# Or reproducibly inside Docker:
+# Or reproducibly inside Docker (Linux / Windows WSL2):
 docker build -t schedule1-build -f docker/Dockerfile .
 docker run --rm -v "$PWD:/w" -w /w schedule1-build bash /w/build.sh --lazy
 ```
 
-Output: `out/Schedule1-Android-Lazy-0.2.0.apk` (signed & 16-KB page aligned).
+Output: `out/Schedule1-Android-Lazy-<version>.apk` (100% clean-room, signed & 16-KB page aligned).
 
-### 3. Build & Run the Linux x86-64 Lazy JIT Verification Host
+### 3. Self-Build ARM64 AOT APK (With Automatic Lazy-JIT Fallback)
+
+For zero first-launch JIT compilation warmup and maximum sustained CPU performance on mid-range SoCs, precompile your own PC copy's `GameAssembly.dll` into optimized `aarch64-linux-android` code bundled inside a local AOT APK (any unharvested dynamic target falls back seamlessly to the embedded Cranelift Lazy JIT):
+
+```bash
+# Directly on host:
+./build.sh --aot "/path/to/Schedule I"
+
+# Or reproducibly inside Docker (Linux / Windows WSL2):
+docker build -t schedule1-build -f docker/Dockerfile .
+docker run --rm -v "$PWD:/w" -v "/path/to/Schedule I:/game:ro" -w /w \
+  schedule1-build bash /w/build.sh --aot /game
+```
+
+Output: `out/Schedule1-Android-AOT-<version>.apk` (signed & 16-KB page aligned; never redistribute AOT APKs containing code compiled from your personal game copy).
+
+### 4. Build & Run the Linux x86-64 Lazy JIT Verification Host
 
 ```bash
 ./build.sh --host
 ./build/host-lazy/s1-host-lazy "/path/to/Schedule I/GameAssembly.dll" "/path/to/Schedule I/Schedule I_Data"
 ```
 
-### 4. Clean-Tree IP & Localization Audit
+### 5. Clean-Tree IP & Localization Audit
 
 ```bash
 ./build.sh --audit

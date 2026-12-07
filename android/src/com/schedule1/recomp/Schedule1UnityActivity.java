@@ -95,12 +95,60 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         }
     }
 
+    /**
+     * If this is a Self-Build AOT APK containing precompiled ARM64 code under assets/aot/,
+     * seed it into <gameRoot>/jit_cache/ once before native runtime initialization.
+     */
+    static boolean hasBundledAot(android.content.Context ctx) {
+        try {
+            String[] list = ctx.getAssets().list("aot");
+            if (list != null) {
+                for (String f : list) {
+                    if (f != null && f.endsWith(".bin")) return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    static void seedBundledAotCache(android.content.Context ctx, File cacheDir) {
+        if (ctx == null || cacheDir == null) return;
+        try {
+            String[] list = ctx.getAssets().list("aot");
+            if (list == null || list.length == 0) return;
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+            byte[] buf = new byte[262144];
+            for (String name : list) {
+                if (name == null || !name.endsWith(".bin")) continue;
+                File out = new File(cacheDir, name);
+                long assetLen = -1;
+                try (android.content.res.AssetFileDescriptor afd = ctx.getAssets().openFd("aot/" + name)) {
+                    assetLen = afd.getLength();
+                } catch (Throwable ignored) {}
+                if (out.exists() && assetLen > 0 && out.length() >= assetLen) continue;
+                File tmp = new File(cacheDir, name + ".tmp");
+                try (InputStream is = ctx.getAssets().open("aot/" + name);
+                     FileOutputStream fos = new FileOutputStream(tmp)) {
+                    int n;
+                    while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                }
+                if (out.exists()) out.delete();
+                if (tmp.renameTo(out)) {
+                    Log.i(TAG, "Seeded bundled ARM64 AOT code cache: " + out.getName() + " (" + out.length() + " B)");
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "seedBundledAotCache failed: " + t);
+        }
+    }
+
     private void ensureStreamingAssetsExtracted(String dataDir) {
         if (dataDir == null || dataDir.isEmpty()) return;
         File obb = new File(getObbDir(), "main.1." + getPackageName() + ".obb");
         File gameRoot = new File(dataDir).getParentFile();
         if (gameRoot != null) {
             ensureRuntimeFilesFromObb(obb, gameRoot);
+            seedBundledAotCache(this, new File(gameRoot, "jit_cache"));
         }
     }
 
