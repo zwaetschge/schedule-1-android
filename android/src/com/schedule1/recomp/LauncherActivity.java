@@ -406,7 +406,7 @@ public class LauncherActivity extends Activity {
 
     private String buildDiagnosticLog(boolean fullForExport) {
         VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
-        String verName = "0.4.3-lazy";
+        String verName = "0.4.4-lazy";
         try {
             verName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}
@@ -454,9 +454,22 @@ public class LauncherActivity extends Activity {
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 sb.append("--- logcat ---\n");
                 String line;
+                int asyncTexSpam = 0;
                 while ((line = br.readLine()) != null) {
                     if (line.contains("VirtualFree") || line.contains("DeleteCriticalSection")) continue;
+                    if (line.contains("async texture load: failed to load")) {
+                        asyncTexSpam++;
+                        if (asyncTexSpam <= 3) sb.append(line).append('\n');
+                        continue;
+                    }
+                    if (asyncTexSpam > 3) {
+                        sb.append("... [").append(asyncTexSpam - 3).append(" repeated async texture load lines omitted] ...\n");
+                        asyncTexSpam = 0;
+                    }
                     sb.append(line).append('\n');
+                }
+                if (asyncTexSpam > 3) {
+                    sb.append("... [").append(asyncTexSpam - 3).append(" repeated async texture load lines omitted] ...\n");
                 }
             }
         } catch (Throwable ignored) {}

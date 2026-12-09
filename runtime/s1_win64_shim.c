@@ -558,6 +558,16 @@ static pthread_mutex_t *s1_get_lock(S1Runtime *rt, uint64_t addr) {
     return NULL;
 }
 
+static int s1_lock_try_enter(S1Runtime *rt, uint64_t addr) {
+    pthread_mutex_t *mu = s1_get_lock(rt, addr);
+    if (!mu) return 1;
+    if (pthread_mutex_trylock(mu) == 0) {
+        if (g_held_lock_n < 64) g_held_locks[g_held_lock_n++] = mu;
+        return 1;
+    }
+    return 0;
+}
+
 static void s1_lock_enter(S1Runtime *rt, uint64_t addr) {
     pthread_mutex_t *mu = s1_get_lock(rt, addr);
     if (!mu) return;
@@ -1005,20 +1015,57 @@ static int handle_import(S1Runtime *rt, SeCpu *c, size_t idx) {
              !strcmp(name, "AcquireSRWLockShared")) {
         s1_lock_enter(rt, a1);
         ret = 1;
+    } else if (!strcmp(name, "TryEnterCriticalSection") ||
+               !strcmp(name, "TryAcquireSRWLockExclusive") ||
+               !strcmp(name, "TryAcquireSRWLockShared")) {
+        ret = (uint64_t)s1_lock_try_enter(rt, a1);
     } else if (!strcmp(name, "LeaveCriticalSection") ||
                !strcmp(name, "ReleaseSRWLockExclusive") ||
                !strcmp(name, "ReleaseSRWLockShared")) {
         s1_lock_leave(rt, a1);
         ret = 1;
     } else if (!strcmp(name, "InitializeCriticalSection") ||
+               !strcmp(name, "InitializeCriticalSectionAndSpinCount") ||
                !strcmp(name, "InitializeCriticalSectionEx") ||
                !strcmp(name, "DeleteCriticalSection") ||
                !strcmp(name, "InitializeSRWLock") ||
                !strcmp(name, "InitializeConditionVariable") ||
+               !strcmp(name, "WakeConditionVariable") ||
                !strcmp(name, "WakeAllConditionVariable") ||
                !strcmp(name, "InitializeSListHead") ||
                !strcmp(name, "InterlockedFlushSList")) {
         ret = 1;
+    } else if (!strcmp(name, "SetCriticalSectionSpinCount")) {
+        ret = 0;
+    } else if (!strcmp(name, "WriteConsoleW")) {
+        uint8_t *wout = guest_ptr_mut(rt, a4, 4);
+        if (wout) { uint32_t nw = (uint32_t)a3; memcpy(wout, &nw, 4); }
+        ret = 1;
+    } else if (!strcmp(name, "ReadConsoleW") ||
+               !strcmp(name, "OpenFileMappingW") ||
+               !strcmp(name, "GetOverlappedResult") ||
+               !strcmp(name, "CancelIoEx")) {
+        c->last_error = 2;
+        ret = 0;
+    } else if (!strcmp(name, "GetExitCodeProcess")) {
+        uint8_t *out = guest_ptr_mut(rt, a2, 4);
+        if (out) { uint32_t code = 0; memcpy(out, &code, 4); }
+        ret = 1;
+    } else if (!strcmp(name, "K32GetModuleBaseNameW")) {
+        const char *bn = "GameAssembly.dll";
+        uint32_t cap = (uint32_t)a4;
+        uint8_t *dst = cap ? guest_ptr_mut(rt, a3, (size_t)cap * 2) : NULL;
+        uint32_t n = 0;
+        if (dst && cap > 0) {
+            while (bn[n] && n + 1 < cap) {
+                uint16_t ch = (uint8_t)bn[n];
+                memcpy(dst + (size_t)n * 2, &ch, 2);
+                n++;
+            }
+            uint16_t z = 0;
+            memcpy(dst + (size_t)n * 2, &z, 2);
+        }
+        ret = n;
     }
     /* ---- Codepage / Locale / String Conversion ---- */
     else if (!strcmp(name, "GetACP") || !strcmp(name, "GetOEMCP")) {

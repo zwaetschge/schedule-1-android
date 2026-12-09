@@ -1431,6 +1431,23 @@ impl<'a, 'b> Lowerer<'a, 'b> {
         }
 
         let m = ins.mnemonic();
+        // Reject legacy MMX / AVX YMM / ZMM register operands cleanly (never panic in xmm_index().unwrap()).
+        for i in 0..ins.op_count() {
+            if ins.op_kind(i) == OpKind::Register {
+                let r = ins.op_register(i);
+                if r.is_mm() || r.is_ymm() || r.is_zmm() {
+                    self.flush_state_to_cpu();
+                    let fn_addr = self.helper_ptr(HelperId::Unsupported);
+                    let pc_v = self.b.ins().iconst(types::I64, pc as i64);
+                    let mid = self.b.ins().iconst(types::I32, m as u32 as i64);
+                    let call = self.b.ins().call_indirect(self.sig_unsupported, fn_addr, &[self.cpu, pc_v, mid]);
+                    let rc = self.b.inst_results(call)[0];
+                    self.b.ins().return_(&[rc]);
+                    return Ok(true);
+                }
+            }
+        }
+
         match m {
             Mnemonic::Nop | Mnemonic::Fnop | Mnemonic::Prefetcht0 | Mnemonic::Prefetcht1
             | Mnemonic::Prefetcht2 | Mnemonic::Prefetchnta | Mnemonic::Prefetchw

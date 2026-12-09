@@ -74,10 +74,16 @@ impl JitEngine {
         };
 
         let id_mem = IDENTITY_MEM.load(Ordering::Relaxed);
-        let compiled = match lower::compile_function(&decoded, 0, id_mem) {
-            Ok(c) => c,
-            Err(e) => {
+        let compiled = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            lower::compile_function(&decoded, 0, id_mem)
+        })) {
+            Ok(Ok(c)) => c,
+            Ok(Err(e)) => {
                 eprintln!("[s1-jit] compile_err target=0x{target:x} err={e}");
+                return None;
+            }
+            Err(_) => {
+                eprintln!("[s1-jit] compile_panic target=0x{target:x}");
                 return None;
             }
         };

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4 — Hotfix: CriticalSection Imports, Jump-Table JIT Fix & Export Log (2026-12-09)
+- **Fixed Missing Win64 Imports on Newer Steam Builds (Issue #6)**: Implemented `KERNEL32.dll!InitializeCriticalSectionAndSpinCount`, `TryEnterCriticalSection`, `SetCriticalSectionSpinCount`, `TryAcquireSRWLockExclusive`, `TryAcquireSRWLockShared`, `WakeConditionVariable`, and missing console/module/I/O stubs (`WriteConsoleW`, `ReadConsoleW`, `GetExitCodeProcess`, `OpenFileMappingW`, `GetOverlappedResult`, `CancelIoEx`, `K32GetModuleBaseNameW`) in `runtime/s1_win64_shim.c`.
+- **Fixed World-Loading JIT Panic (`0x181da14d5`, Issue #3)**: Always terminate basic blocks at `int3` (`0xCC`) so MSVC inline 32-bit switch jump tables are never decoded as instructions, guard legacy MMX/AVX register operands cleanly instead of panicking in `xmm_index().unwrap()`, and wrap JIT lowering in `catch_unwind`.
+- **Export Log (GitHub) & Spam Deduplication (Issues #1/#2/#4)**: Added SAF **Export Log (GitHub)** (`ACTION_CREATE_DOCUMENT`, EN/DE) with full diagnostic header and deduplication of repeated `async texture load` spam so crash/OOM lines are preserved.
+- **Version Bump**: `versionCode=5`, `versionName=0.4.4-lazy`.
+
 ## 0.4.0 — LAN & Custom Relay Server Multiplayer (2026-12-06)
 - **Clean-Room LAN & Relay Steamworks Multiplayer (`runtime/s1_steam_shim.c`)**:
   - Full `Steamworks.NET` 20+ Flat C API + `ManualDispatch` + `ISteamMatchmaking` (Lobbies, KV Data, Chat Messages, Members) + `ISteamNetworkingSockets` (`FishySteamworks` P2P virtual sockets & poll groups).

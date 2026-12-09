@@ -233,17 +233,11 @@ pub fn decode_function(pe: &MappedPe, entry: u64, stop_pc: u64) -> Result<Decode
                     }
                 }
                 FlowControl::Interrupt => {
-                    // Treat single mid-function `int3` (e.g. Unity DebugBreak) as fallthrough,
-                    // while stopping at multi-byte `0xCC` inter-function padding.
-                    if ins.mnemonic() == iced_x86::Mnemonic::Int3
-                        && next_pc >= bound_lo
-                        && next_pc < bound_hi
-                        && pe.slice_from(next_pc, 1).map(|b| b[0] != 0xCC).unwrap_or(false)
-                    {
-                        pc = next_pc;
-                    } else {
-                        break;
-                    }
+                    // Always terminate the basic block on `int3` / `0xCC`: MSVC emits a single
+                    // `0xCC` noreturn/unreachable marker immediately before inline 32-bit switch
+                    // jump tables (e.g. GameAssembly.dll 0x181da14d5); falling through decodes
+                    // raw jump-table offsets as bogus MMX/SSE opcodes.
+                    break;
                 }
                 FlowControl::Return | FlowControl::IndirectBranch | FlowControl::Exception => {
                     break;
