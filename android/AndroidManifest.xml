@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.schedule1.recomp"
-    android:versionCode="5"
-    android:versionName="0.4.4-lazy">
+    android:versionCode="6"
+    android:versionName="0.4.5-lazy">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
 
@@ -43,6 +43,7 @@
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
             android:hardwareAccelerated="true">
             <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+            <meta-data android:name="unityplayer.SkipPermissionsDialog" android:value="true" />
             <meta-data android:name="notch_support" android:value="true" />
         </activity>
     </application>

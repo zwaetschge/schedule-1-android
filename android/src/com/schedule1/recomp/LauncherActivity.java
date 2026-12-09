@@ -406,7 +406,7 @@ public class LauncherActivity extends Activity {
 
     private String buildDiagnosticLog(boolean fullForExport) {
         VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
-        String verName = "0.4.4-lazy";
+        String verName = "0.4.5-lazy";
         try {
             verName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}
@@ -419,7 +419,8 @@ public class LauncherActivity extends Activity {
           .append(" (Android ").append(Build.VERSION.RELEASE).append(", API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("GPU: ").append(probeGpuLabel()).append("\n");
         sb.append("Vulkan Driver: ").append(VulkanDriverManager.describeActive(this, vkCfg)).append("\n");
-        sb.append("OBB: ").append(getMainObbFile().exists() ? formatBytes(getMainObbFile().length()) : "MISSING")
+        File obbFile = getMainObbFile();
+        sb.append("OBB: ").append(obbFile.exists() ? (obbFile.getName() + " (" + formatBytes(obbFile.length()) + ")") : ("MISSING (" + obbFile.getName() + ")"))
           .append(" | GA: ").append(getGameAssemblyFile().exists() ? formatBytes(getGameAssemblyFile().length()) : "MISSING").append("\n");
         sb.append("Status:\n").append(statusView.getText()).append("\n\n");
         if (logView.getVisibility() == View.VISIBLE && logView.getText().length() > 0) {
@@ -899,7 +900,7 @@ public class LauncherActivity extends Activity {
     private File getGameDataDir() { return new File(gameRootDir, "Schedule I_Data"); }
     private File getMetadataFile() { return new File(getGameDataDir(), "il2cpp_data/Metadata/global-metadata.dat"); }
     private File getJitCacheDir() { return new File(gameRootDir, "jit_cache"); }
-    private File getMainObbFile() { return new File(getObbDir(), "main.1." + getPackageName() + ".obb"); }
+    private File getMainObbFile() { return Schedule1UnityActivity.resolveMainObbFile(this); }
 
     private String formatBytes(long bytes) {
         if (bytes >= 1024L * 1024L) {

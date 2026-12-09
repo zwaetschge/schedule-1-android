@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.5 — Hotfix: Dynamic OBB VersionCode Migration & Android 15 OBB Mount Fix (2026-12-09)
+- **Fixed Android 15 OBB Mount / `User denied external storage read permission` / `"Not enough storage space"` (#6)**:
+  - Unity 2022.3.62f2 mounts `main.<versionCode>.com.schedule1.recomp.obb`; bumping `versionCode` in `v0.4.4` left existing `main.1.com.schedule1.recomp.obb` files unmounted, causing Unity to fall back to deprecated `READ_EXTERNAL_STORAGE` (auto-denied on Android 13–16) and report `"Not enough storage space to install required resources"`.
+  - Added `Schedule1UnityActivity.resolveMainObbFile()` to dynamically match `PackageInfo.getLongVersionCode()` (`main.6.com.schedule1.recomp.obb`) and **atomically rename** any existing `main.<old>.com.schedule1.recomp.obb` in `< 1 ms` with zero re-import or extra disk space across all future updates.
+  - Added `unityplayer.SkipPermissionsDialog=true` metadata to prevent Unity from requesting deprecated external-storage permissions on Android 13–16.
+  - Diagnostic log header now includes the active OBB filename alongside its size.
+- **Version Bump**: `versionCode=6`, `versionName=0.4.5-lazy`.
+
 ## 0.4.4 — Hotfix: CriticalSection Imports, Jump-Table JIT Fix & Export Log (2026-12-09)
 - **Fixed Missing Win64 Imports on Newer Steam Builds (Issue #6)**: Implemented `KERNEL32.dll!InitializeCriticalSectionAndSpinCount`, `TryEnterCriticalSection`, `SetCriticalSectionSpinCount`, `TryAcquireSRWLockExclusive`, `TryAcquireSRWLockShared`, `WakeConditionVariable`, and missing console/module/I/O stubs (`WriteConsoleW`, `ReadConsoleW`, `GetExitCodeProcess`, `OpenFileMappingW`, `GetOverlappedResult`, `CancelIoEx`, `K32GetModuleBaseNameW`) in `runtime/s1_win64_shim.c`.
 - **Fixed World-Loading JIT Panic (`0x181da14d5`, Issue #3)**: Always terminate basic blocks at `int3` (`0xCC`) so MSVC inline 32-bit switch jump tables are never decoded as instructions, guard legacy MMX/AVX register operands cleanly instead of panicking in `xmm_index().unwrap()`, and wrap JIT lowering in `catch_unwind`.

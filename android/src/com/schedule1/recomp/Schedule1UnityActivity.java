@@ -1,5 +1,6 @@
 package com.schedule1.recomp;
 
+import android.content.Context;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
@@ -142,9 +143,49 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         }
     }
 
+    /**
+     * Returns the expected Unity OBB path for the current APK versionCode
+     * (main.<versionCode>.<pkg>.obb) and atomically migrates any existing
+     * main.<oldVersionCode>.<pkg>.obb in-place so APK upgrades never break OBB mounting
+     * or trigger deprecated READ_EXTERNAL_STORAGE prompts on Android 13-16.
+     */
+    static File resolveMainObbFile(Context ctx) {
+        long vc = 1L;
+        try {
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            vc = pi.getLongVersionCode();
+        } catch (Throwable ignored) {}
+        File obbDir = ctx.getObbDir();
+        if (obbDir != null && !obbDir.exists()) obbDir.mkdirs();
+        String pkg = ctx.getPackageName();
+        File target = new File(obbDir, "main." + vc + "." + pkg + ".obb");
+        if (!target.isFile() && obbDir != null && obbDir.isDirectory()) {
+            File[] list = obbDir.listFiles();
+            File best = null;
+            if (list != null) {
+                String suffix = "." + pkg + ".obb";
+                for (File f : list) {
+                    String n = f.getName();
+                    if (f.isFile() && n.startsWith("main.") && n.endsWith(suffix) && f.length() > (100L << 20)) {
+                        if (best == null || f.lastModified() > best.lastModified()) best = f;
+                    }
+                }
+            }
+            if (best != null) {
+                if (best.renameTo(target)) {
+                    Log.i(TAG, "Auto-migrated OBB " + best.getName() + " -> " + target.getName()
+                        + " (" + target.length() + " B)");
+                } else {
+                    Log.w(TAG, "Failed to rename OBB " + best.getName() + " -> " + target.getName());
+                }
+            }
+        }
+        return target;
+    }
+
     private void ensureStreamingAssetsExtracted(String dataDir) {
         if (dataDir == null || dataDir.isEmpty()) return;
-        File obb = new File(getObbDir(), "main.1." + getPackageName() + ".obb");
+        File obb = resolveMainObbFile(this);
         File gameRoot = new File(dataDir).getParentFile();
         if (gameRoot != null) {
             ensureRuntimeFilesFromObb(obb, gameRoot);
@@ -301,6 +342,7 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        resolveMainObbFile(this);
         String dll = getIntent().getStringExtra("s1_dll");
         String data = getIntent().getStringExtra("s1_data");
         int mpMode = getIntent().getIntExtra("s1_mp_mode", Schedule1Bridge.MP_MODE_LAN);
