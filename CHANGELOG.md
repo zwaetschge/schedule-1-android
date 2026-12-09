@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.6 — Version-Independent URP Forward Lighting Fix & Controller R2 Trigger Fix (2026-12-10)
+- **Fixed Severe Red/Black Lighting Glitches on Newer Steam Builds (#6)**:
+  - Replaced hardcoded `m_PathID` checks in `repacker/src/s1_obb_builder.cpp` (`globalgamemanagers.assets`) with version-independent `MonoBehaviour` `m_Name` matching (`Deferred Renderer` → Forward `0` + clear `PostProcessData`, `URP_0Low/1Med/2High/3Ultra`, and `ScriptableRendererFeature` toggles: `ScreenSpaceAmbientOcclusion`, `Beautify`, `GodRaysRenderFeature`, `VFXRainFeature`, `DecalRendererFeature`, `GrabScreenFeature`, `Liquid Volume Depth PrePass`).
+  - Fixes newer Steam updates (e.g. `63.7 MB` `GameAssembly.dll` / `2752.5 MB` OBB) where shifted `m_PathID`s left URP in Deferred Rendering + SSAO/PostProcess (causing red/black lighting artifacts and heavy GPU load/heat on both Turnip and System Vulkan). *(Users who hit red/black lighting on newer Steam builds should re-import their Steam folder once in `v0.4.6-lazy` to regenerate the OBB with Forward URP enabled.)*
+- **Fixed Controller R2/L2 Trigger Sticking & Mid-Drag Release (#7)**:
+  - Separated digital `KEYCODE_BUTTON_R2`/`L2` key state from analog `AXIS_RTRIGGER`/`AXIS_GAS` axis state in `Schedule1UnityActivity.java`, added an `8%` analog trigger deadzone, ignored duplicate digital `R2`/`L2` events on controllers with analog trigger axes, and reset gamepad state on `onPause()`.
+- **Runtime Polish**: Added `KERNEL32.dll!SetThreadDescription` stub (`S_OK`) in `runtime/s1_win64_shim.c` to eliminate worker-thread log spam.
+- **Version Bump**: `versionCode=7`, `versionName=0.4.6-lazy`.
+
 ## 0.4.5 — Hotfix: Dynamic OBB VersionCode Migration & Android 15 OBB Mount Fix (2026-12-09)
 - **Fixed Android 15 OBB Mount / `User denied external storage read permission` / `"Not enough storage space"` (#6)**:
   - Unity 2022.3.62f2 mounts `main.<versionCode>.com.schedule1.recomp.obb`; bumping `versionCode` in `v0.4.4` left existing `main.1.com.schedule1.recomp.obb` files unmounted, causing Unity to fall back to deprecated `READ_EXTERNAL_STORAGE` (auto-denied on Android 13–16) and report `"Not enough storage space to install required resources"`.

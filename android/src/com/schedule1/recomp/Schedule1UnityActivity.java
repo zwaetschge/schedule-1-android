@@ -203,7 +203,8 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
     }
 
     private int gpButtons = 0;
-    private int gpLT = 0, gpRT = 0;
+    private int gpLTKey = 0, gpRTKey = 0;
+    private int gpLTAxis = 0, gpRTAxis = 0;
     private int gpLX = 0, gpLY = 0, gpRX = 0, gpRY = 0;
     private boolean gpHatActive = false;
     private int gpKeyLogs = 0;
@@ -224,13 +225,29 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
     }
 
     private static int triggerToByte(float v) {
-        if (v < 0.0f) v = 0.0f;
-        else if (v > 1.0f) v = 1.0f;
-        return Math.round(v * 255.0f);
+        if (v < 0.08f) return 0; /* Deadzone prevents analog rest drift from sticking L2/R2 */
+        if (v > 1.0f) v = 1.0f;
+        return Math.round(((v - 0.08f) / 0.92f) * 255.0f);
+    }
+
+    private static boolean hasAnalogTrigger(InputDevice dev, int axis1, int axis2) {
+        if (dev == null) return false;
+        return dev.getMotionRange(axis1, InputDevice.SOURCE_JOYSTICK) != null
+            || dev.getMotionRange(axis2, InputDevice.SOURCE_JOYSTICK) != null;
     }
 
     private void pushGamepadState() {
-        Schedule1Bridge.nativeUpdateGamepad(gpButtons, gpLT, gpRT, gpLX, gpLY, gpRX, gpRY);
+        int lt = Math.max(gpLTKey, gpLTAxis);
+        int rt = Math.max(gpRTKey, gpRTAxis);
+        Schedule1Bridge.nativeUpdateGamepad(gpButtons, lt, rt, gpLX, gpLY, gpRX, gpRY);
+    }
+
+    private void resetGamepadState() {
+        gpButtons = 0;
+        gpLTKey = gpRTKey = gpLTAxis = gpRTAxis = 0;
+        gpLX = gpLY = gpRX = gpRY = 0;
+        gpHatActive = false;
+        pushGamepadState();
     }
 
     private void detectInitialGamepad() {
@@ -276,12 +293,22 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
                     case KeyEvent.KEYCODE_BUTTON_X:      bit = 0x4000; break;
                     case KeyEvent.KEYCODE_BUTTON_Y:      bit = 0x8000; break;
                     case KeyEvent.KEYCODE_BUTTON_L2:
-                        gpLT = down ? 255 : 0;
-                        pushGamepadState();
+                        /* Ignore digital L2 if controller exposes analog LTRIGGER/BRAKE so key-vs-axis never desyncs */
+                        if (!hasAnalogTrigger(event.getDevice(), MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE)) {
+                            if (event.getRepeatCount() == 0) {
+                                gpLTKey = down ? 255 : 0;
+                                pushGamepadState();
+                            }
+                        }
                         return true;
                     case KeyEvent.KEYCODE_BUTTON_R2:
-                        gpRT = down ? 255 : 0;
-                        pushGamepadState();
+                        /* Ignore digital R2 if controller exposes analog RTRIGGER/GAS so R2 never sticks or drops mid-drag */
+                        if (!hasAnalogTrigger(event.getDevice(), MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS)) {
+                            if (event.getRepeatCount() == 0) {
+                                gpRTKey = down ? 255 : 0;
+                                pushGamepadState();
+                            }
+                        }
                         return true;
                     default:
                         break;
@@ -318,12 +345,19 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
             float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
 
+            InputDevice dev = event.getDevice();
             gpLX = axisToShort(lx);
             gpLY = axisToShort(ly);
             gpRX = axisToShort(rx);
             gpRY = axisToShort(ry);
-            gpLT = triggerToByte(lt);
-            gpRT = triggerToByte(rt);
+            if (hasAnalogTrigger(dev, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE)) {
+                gpLTAxis = triggerToByte(lt);
+                gpLTKey = 0;
+            }
+            if (hasAnalogTrigger(dev, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS)) {
+                gpRTAxis = triggerToByte(rt);
+                gpRTKey = 0;
+            }
 
             if (hx != 0.0f || hy != 0.0f || gpHatActive) {
                 gpButtons &= ~0x000F;
@@ -398,6 +432,7 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
     @Override
     protected void onPause() {
         try {
+            resetGamepadState();
             Schedule1Bridge.nativeFlushJitCache();
         } catch (Throwable t) {
             Log.w(TAG, "nativeFlushJitCache onPause failed: " + t);

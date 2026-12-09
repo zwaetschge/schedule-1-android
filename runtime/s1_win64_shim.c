@@ -1035,7 +1035,8 @@ static int handle_import(S1Runtime *rt, SeCpu *c, size_t idx) {
                !strcmp(name, "InitializeSListHead") ||
                !strcmp(name, "InterlockedFlushSList")) {
         ret = 1;
-    } else if (!strcmp(name, "SetCriticalSectionSpinCount")) {
+    } else if (!strcmp(name, "SetCriticalSectionSpinCount") ||
+               !strcmp(name, "SetThreadDescription")) {
         ret = 0;
     } else if (!strcmp(name, "WriteConsoleW")) {
         uint8_t *wout = guest_ptr_mut(rt, a4, 4);

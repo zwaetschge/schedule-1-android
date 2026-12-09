@@ -222,7 +222,7 @@ bool patch_serialized_file_for_android(const std::string &name, std::vector<uint
                 if (rd_u32_le(buf.data() + api_off) == 1 && rd_u32_le(buf.data() + api_off + 4) == 2) {
                     wr_u32_le(buf.data() + api_off + 4, GFX_RENDERER_VULKAN);
                 }
-            } else if (cid == 47 && pid == 12 && bsz >= 776) {
+            } else if (cid == 47 && bsz >= 776) {
                 size_t q0 = (size_t)(data_off + bs);
                 if (rd_i32_le(buf.data() + q0) == 0) wr_i32_le(buf.data() + q0, 2);
                 const size_t offs[4] = {16, 208, 396, 588};
@@ -235,26 +235,60 @@ bool patch_serialized_file_for_android(const std::string &name, std::vector<uint
             }
         }
     } else if (name == "globalgamemanagers.assets") {
-        static const std::unordered_map<int64_t, size_t> disable_features = {
-            {4929, 48}, {4933, 60}, {4934, 52}, {4912, 52}, {4911, 40}, {4910, 52}, {4909, 60}
+        // Version-independent URP Android Forward patching by MonoBehaviour m_Name
+        // (works across all Schedule I Steam updates even when m_PathIDs shift).
+        static const std::unordered_set<std::string> disable_feature_names = {
+            "Liquid Volume Depth PrePass",
+            "GrabScreenFeature",
+            "Beautify",
+            "GodRaysRenderFeature",
+            "VFXRainFeature",
+            "ScreenSpaceAmbientOcclusion",
+            "DecalRendererFeature"
+        };
+        auto read_mb_name = [&](size_t o0, uint32_t bsz, size_t &p0_out) -> std::string {
+            if (bsz < 36) return {};
+            int32_t nlen = rd_i32_le(buf.data() + o0 + 28);
+            if (nlen <= 0 || nlen > 128 || (uint32_t)(32 + nlen) > bsz) return {};
+            p0_out = 32 + (((size_t)nlen + 3) & ~size_t(3));
+            return std::string(reinterpret_cast<const char *>(buf.data() + o0 + 32), (size_t)nlen);
         };
         std::vector<int32_t> types;
         std::vector<std::tuple<size_t, int64_t, uint64_t, uint32_t, int32_t>> objs;
         parse_objs(types, objs);
+        int64_t post_process_pid = 0;
         for (const auto &t : objs) {
             auto [epos, pid, bs, bsz, tidx] = t;
-            if (pid == 4917 && bsz == 560) {
-                size_t rm_off = (size_t)(data_off + bs + 540);
+            if (types[(size_t)tidx] != 114) continue;
+            size_t p0 = 0;
+            if (read_mb_name((size_t)(data_off + bs), bsz, p0) == "PostProcessData") {
+                post_process_pid = pid;
+                break;
+            }
+        }
+        for (const auto &t : objs) {
+            auto [epos, pid, bs, bsz, tidx] = t;
+            if (types[(size_t)tidx] != 114) continue;
+            size_t o0 = (size_t)(data_off + bs);
+            size_t p0 = 0;
+            std::string mb_name = read_mb_name(o0, bsz, p0);
+            if (mb_name.empty()) continue;
+
+            if (mb_name == "Deferred Renderer" && bsz >= 300) {
+                // In URP UniversalRendererData, all fields from m_PostProcessData onward are fixed-size:
+                // m_RenderingMode sits at (bsz - 20) and m_PostProcessData PPtr sits at (bsz - 252).
+                size_t rm_off = o0 + bsz - 20;
                 if (rd_u32_le(buf.data() + rm_off) == 1) wr_u32_le(buf.data() + rm_off, 0);
-                size_t pp_off = (size_t)(data_off + bs + 308);
-                if (rd_i32_le(buf.data() + pp_off) == 0 && rd_i64_le(buf.data() + pp_off + 4) == 4926) {
+                size_t pp_off = o0 + bsz - 252;
+                if (post_process_pid != 0 &&
+                    rd_i32_le(buf.data() + pp_off) == 0 &&
+                    rd_i64_le(buf.data() + pp_off + 4) == post_process_pid) {
                     wr_i32_le(buf.data() + pp_off, 0);
                     wr_i64_le(buf.data() + pp_off + 4, 0);
                 }
-            } else if ((pid >= 4920 && pid <= 4923) && bsz >= 290) {
-                size_t o0 = (size_t)(data_off + bs);
-                int32_t nlen = rd_i32_le(buf.data() + o0 + 28);
-                size_t p0 = 32 + (((size_t)nlen + 3) & ~size_t(3));
+            } else if ((mb_name == "URP_0Low" || mb_name == "URP_1Med" ||
+                        mb_name == "URP_2High" || mb_name == "URP_3Ultra") &&
+                       bsz >= p0 + 288) {
                 wr_i32_le(buf.data() + o0 + p0 + 72, 0);
                 wr_i32_le(buf.data() + o0 + p0 + 84, 0);
                 wr_i32_le(buf.data() + o0 + p0 + 92, 1);
@@ -271,18 +305,14 @@ bool patch_serialized_file_for_android(const std::string &name, std::vector<uint
                 wr_f32_le(buf.data() + o0 + p0 + 208, 0.65f);
                 wr_f32_le(buf.data() + o0 + p0 + 212, 0.45f);
                 buf[o0 + p0 + 216] = 1;
-                wr_i32_le(buf.data() + o0 + p0 + 228, (pid == 4923) ? 3 : 2);
+                wr_i32_le(buf.data() + o0 + p0 + 228, (mb_name == "URP_3Ultra") ? 3 : 2);
                 wr_i32_le(buf.data() + o0 + p0 + 232, 512);
                 wr_i32_le(buf.data() + o0 + p0 + 244, 0);
                 wr_i32_le(buf.data() + o0 + p0 + 252, 0);
                 wr_i32_le(buf.data() + o0 + p0 + 264, 1);
                 wr_i32_le(buf.data() + o0 + p0 + 284, 1);
-            } else {
-                auto fit = disable_features.find(pid);
-                if (fit != disable_features.end() && bsz > fit->second) {
-                    size_t act_off = (size_t)(data_off + bs + fit->second);
-                    if (buf[act_off] == 1) buf[act_off] = 0;
-                }
+            } else if (disable_feature_names.count(mb_name) > 0 && bsz > p0) {
+                if (buf[o0 + p0] == 1) buf[o0 + p0] = 0;
             }
         }
     } else if (name == "level0") {
