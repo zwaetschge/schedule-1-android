@@ -161,7 +161,21 @@ static int hook_unity_dlopen_cb(struct dl_phdr_info *info, size_t /*size*/, void
 }
 
 extern "C" const char *s1_vk_driver_summary(void) { return g_vk_summary; }
-extern "C" const char *s1_vk_gpu_summary(void) { return g_gpu_summary; }
+extern "C" const char *s1_vk_gpu_summary(void) {
+    static bool s_lazy_probed = false;
+    if (!s_lazy_probed && std::strcmp(g_gpu_summary, "unknown") == 0) {
+        s_lazy_probed = true;
+        std::string g = read_kgsl_model();
+        if (g.empty()) {
+            uint32_t vid = 0;
+            g = query_system_gpu(&vid);
+        }
+        if (!g.empty()) {
+            std::snprintf(g_gpu_summary, sizeof(g_gpu_summary), "%s", g.c_str());
+        }
+    }
+    return g_gpu_summary;
+}
 
 extern "C" void s1_vk_configure_driver(
     const char *mode_in, const char *drv_dir_in, const char *drv_lib_in,

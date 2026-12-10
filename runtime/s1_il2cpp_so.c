@@ -14,7 +14,14 @@
 
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <dlfcn.h>
+#include <fcntl.h>
 #include <jni.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+#include <unistd.h>
+#include <unwind.h>
 #define S1_LOG(fmt, ...) __android_log_print(ANDROID_LOG_INFO, "ScheduleI-Recomp", fmt, ##__VA_ARGS__)
 #else
 #define S1_LOG(fmt, ...) fprintf(stderr, "[ScheduleI-Recomp] " fmt "\n", ##__VA_ARGS__)
@@ -52,6 +59,252 @@ static char g_gameassembly_path[1024] = "";
 static char g_data_dir[1024] = "";
 static S1NativeICall g_icalls[S1_MAX_NATIVE_ICALLS];
 static size_t g_icall_count = 0;
+
+static __thread const char *t_last_il2cpp_sym = NULL;
+static __thread const char *t_last_icall_name = NULL;
+
+#ifdef __ANDROID__
+/* Async-signal-safe native crash logger for :game process.
+ * Captures signal, fault address, registers, dladdr() module+symbol, and
+ * _Unwind_Backtrace frames into <gameRoot>/crash.log so Export Log (GitHub)
+ * always preserves the exact native crash trace even on Android 15-16. */
+static char g_crash_log_path[1088] = "";
+static volatile int g_in_crash_handler = 0;
+static const int k_crash_sigs[6] = { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE, SIGTRAP };
+static struct sigaction g_prev_sa[6];
+static int g_prev_sa_valid[6] = {0};
+static uint8_t g_alt_stack_mem[32768];
+static int g_alt_stack_installed = 0;
+
+typedef struct {
+    char *buf;
+    size_t pos;
+    size_t cap;
+} S1CrashBuf;
+
+static void cb_str(S1CrashBuf *b, const char *s) {
+    if (!s) s = "(null)";
+    while (*s && b->pos + 1 < b->cap) b->buf[b->pos++] = *s++;
+    b->buf[b->pos] = '\0';
+}
+
+static void cb_hex(S1CrashBuf *b, uint64_t v) {
+    static const char hx[] = "0123456789abcdef";
+    cb_str(b, "0x");
+    char tmp[20];
+    int n = 0;
+    do {
+        tmp[n++] = hx[v & 0xFu];
+        v >>= 4;
+    } while (v && n < 16);
+    while (n-- > 0 && b->pos + 1 < b->cap) b->buf[b->pos++] = tmp[n];
+    b->buf[b->pos] = '\0';
+}
+
+static void cb_dec(S1CrashBuf *b, int64_t v) {
+    if (v < 0) {
+        cb_str(b, "-");
+        v = -v;
+    }
+    char tmp[24];
+    int n = 0;
+    do {
+        tmp[n++] = (char)('0' + (v % 10));
+        v /= 10;
+    } while (v && n < 22);
+    while (n-- > 0 && b->pos + 1 < b->cap) b->buf[b->pos++] = tmp[n];
+    b->buf[b->pos] = '\0';
+}
+
+static const char *s1_sig_name(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV";
+        case SIGABRT: return "SIGABRT";
+        case SIGBUS:  return "SIGBUS";
+        case SIGILL:  return "SIGILL";
+        case SIGFPE:  return "SIGFPE";
+        case SIGTRAP: return "SIGTRAP";
+        default:      return "SIG?";
+    }
+}
+
+static void cb_addr_sym(S1CrashBuf *b, uint64_t addr) {
+    cb_hex(b, addr);
+    if (addr < 0x10000u) return;
+    Dl_info dli;
+    memset(&dli, 0, sizeof(dli));
+    if (dladdr((void *)(uintptr_t)addr, &dli) && dli.dli_fname) {
+        const char *fname = dli.dli_fname;
+        const char *slash = strrchr(fname, '/');
+        if (slash && slash[1]) fname = slash + 1;
+        cb_str(b, " ");
+        cb_str(b, fname);
+        cb_str(b, "+");
+        cb_hex(b, addr - (uint64_t)(uintptr_t)dli.dli_fbase);
+        if (dli.dli_sname) {
+            cb_str(b, " (");
+            cb_str(b, dli.dli_sname);
+            if (addr >= (uint64_t)(uintptr_t)dli.dli_saddr) {
+                cb_str(b, "+");
+                cb_hex(b, addr - (uint64_t)(uintptr_t)dli.dli_saddr);
+            }
+            cb_str(b, ")");
+        }
+    }
+}
+
+typedef struct {
+    S1CrashBuf *cb;
+    int depth;
+} S1UnwindCtx;
+
+static _Unwind_Reason_Code s1_unwind_cb(struct _Unwind_Context *ctx, void *arg) {
+    S1UnwindCtx *u = (S1UnwindCtx *)arg;
+    if (u->depth >= 28) return _URC_END_OF_STACK;
+    uintptr_t ip = _Unwind_GetIP(ctx);
+    if (!ip) return _URC_END_OF_STACK;
+    cb_str(u->cb, "  #");
+    if (u->depth < 10) cb_str(u->cb, "0");
+    cb_dec(u->cb, u->depth);
+    cb_str(u->cb, " ");
+    cb_addr_sym(u->cb, (uint64_t)ip);
+    cb_str(u->cb, "\n");
+    u->depth++;
+    return _URC_NO_REASON;
+}
+
+static void s1_crash_signal_handler(int sig, siginfo_t *info, void *uctx_raw) {
+    int slot = -1;
+    for (int i = 0; i < 6; ++i) {
+        if (k_crash_sigs[i] == sig) { slot = i; break; }
+    }
+
+    if (__atomic_exchange_n(&g_in_crash_handler, 1, __ATOMIC_ACQ_REL) == 0) {
+        static char crash_buf[8192];
+        S1CrashBuf cb = { crash_buf, 0, sizeof(crash_buf) };
+        cb_str(&cb, "=== Schedule I Native Crash Report ===\n");
+        cb_str(&cb, "Signal: ");
+        cb_dec(&cb, sig);
+        cb_str(&cb, " (");
+        cb_str(&cb, s1_sig_name(sig));
+        cb_str(&cb, ") code=");
+        cb_dec(&cb, info ? info->si_code : 0);
+        cb_str(&cb, " fault_addr=");
+        cb_hex(&cb, info ? (uint64_t)(uintptr_t)info->si_addr : 0);
+        cb_str(&cb, "\nPID=");
+        cb_dec(&cb, (int64_t)getpid());
+        cb_str(&cb, " TID=");
+        cb_dec(&cb, (int64_t)syscall(__NR_gettid));
+        cb_str(&cb, "\n");
+        if (t_last_il2cpp_sym) {
+            cb_str(&cb, "Last IL2CPP call on thread: ");
+            cb_str(&cb, t_last_il2cpp_sym);
+            cb_str(&cb, "\n");
+        }
+        if (t_last_icall_name) {
+            cb_str(&cb, "Last iCall on thread: ");
+            cb_str(&cb, t_last_icall_name);
+            cb_str(&cb, "\n");
+        }
+#if defined(__aarch64__)
+        if (uctx_raw) {
+            const ucontext_t *uc = (const ucontext_t *)uctx_raw;
+            uint64_t pc = (uint64_t)uc->uc_mcontext.pc;
+            uint64_t lr = (uint64_t)uc->uc_mcontext.regs[30];
+            uint64_t sp = (uint64_t)uc->uc_mcontext.sp;
+            uint64_t fp = (uint64_t)uc->uc_mcontext.regs[29];
+            cb_str(&cb, "PC: "); cb_addr_sym(&cb, pc); cb_str(&cb, "\n");
+            cb_str(&cb, "LR: "); cb_addr_sym(&cb, lr); cb_str(&cb, "\n");
+            cb_str(&cb, "SP: "); cb_hex(&cb, sp);
+            cb_str(&cb, " FP: "); cb_hex(&cb, fp);
+            cb_str(&cb, "\nX0="); cb_hex(&cb, (uint64_t)uc->uc_mcontext.regs[0]);
+            cb_str(&cb, " X1="); cb_hex(&cb, (uint64_t)uc->uc_mcontext.regs[1]);
+            cb_str(&cb, " X2="); cb_hex(&cb, (uint64_t)uc->uc_mcontext.regs[2]);
+            cb_str(&cb, " X3="); cb_hex(&cb, (uint64_t)uc->uc_mcontext.regs[3]);
+            cb_str(&cb, "\n");
+        }
+#endif
+        cb_str(&cb, "Backtrace:\n");
+        S1UnwindCtx uw = { &cb, 0 };
+        _Unwind_Backtrace(s1_unwind_cb, &uw);
+
+        if (g_crash_log_path[0]) {
+            int fd = open(g_crash_log_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) {
+                ssize_t _w = write(fd, cb.buf, cb.pos);
+                (void)_w;
+                fsync(fd);
+                close(fd);
+            }
+        }
+        __android_log_write(ANDROID_LOG_FATAL, "ScheduleI-Recomp", cb.buf);
+    }
+
+    if (slot >= 0 && g_prev_sa_valid[slot]) {
+        sigaction(sig, &g_prev_sa[slot], NULL);
+        if ((g_prev_sa[slot].sa_flags & SA_SIGINFO) && g_prev_sa[slot].sa_sigaction &&
+            g_prev_sa[slot].sa_sigaction != s1_crash_signal_handler) {
+            g_prev_sa[slot].sa_sigaction(sig, info, uctx_raw);
+            return;
+        }
+        if (!(g_prev_sa[slot].sa_flags & SA_SIGINFO) &&
+            g_prev_sa[slot].sa_handler != SIG_DFL &&
+            g_prev_sa[slot].sa_handler != SIG_IGN &&
+            g_prev_sa[slot].sa_handler != NULL) {
+            g_prev_sa[slot].sa_handler(sig);
+            return;
+        }
+    } else {
+        struct sigaction dfl;
+        memset(&dfl, 0, sizeof(dfl));
+        dfl.sa_handler = SIG_DFL;
+        sigaction(sig, &dfl, NULL);
+    }
+    if (sig == SIGABRT || sig == SIGTRAP) {
+        raise(sig);
+    }
+}
+
+static void s1_install_crash_handlers(const char *dll_path, int clear_old_log) {
+    if (dll_path && dll_path[0]) {
+        const char *slash = strrchr(dll_path, '/');
+        if (slash && (size_t)(slash - dll_path) + 16 < sizeof(g_crash_log_path)) {
+            size_t dir_len = (size_t)(slash - dll_path);
+            memcpy(g_crash_log_path, dll_path, dir_len);
+            memcpy(g_crash_log_path + dir_len, "/crash.log", 11);
+            if (clear_old_log) {
+                unlink(g_crash_log_path);
+            }
+        }
+    }
+    if (!g_alt_stack_installed) {
+        stack_t ss;
+        ss.ss_sp = g_alt_stack_mem;
+        ss.ss_size = sizeof(g_alt_stack_mem);
+        ss.ss_flags = 0;
+        if (sigaltstack(&ss, NULL) == 0) {
+            g_alt_stack_installed = 1;
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        struct sigaction cur;
+        memset(&cur, 0, sizeof(cur));
+        if (sigaction(k_crash_sigs[i], NULL, &cur) == 0) {
+            if ((cur.sa_flags & SA_SIGINFO) && cur.sa_sigaction == s1_crash_signal_handler) {
+                continue;
+            }
+        }
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_sigaction = s1_crash_signal_handler;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        if (sigaction(k_crash_sigs[i], &sa, &g_prev_sa[i]) == 0) {
+            g_prev_sa_valid[i] = 1;
+        }
+    }
+}
+#endif
 
 /* Synthetic stubs for Android-only UnityEngine.AudioSettings/Mobile class & callbacks that
  * do not exist in the Windows GameAssembly.dll (prevents UnityPlayerLoop NULL-unbox SIGSEGV). */
@@ -421,6 +674,8 @@ int s1_invoke_native_icall(SeCpu *c, size_t idx) {
         }
     }
 
+    t_last_icall_name = ic->name;
+
     volatile int jumped = 0;
     int has_jmp = (g_icall_depth < 16);
     if (has_jmp) {
@@ -593,6 +848,9 @@ void s1_set_paths(const char *gameassembly_dll_path, const char *data_dir) {
     pthread_mutex_lock(&g_init_lock);
     if (gameassembly_dll_path) snprintf(g_gameassembly_path, sizeof(g_gameassembly_path), "%s", gameassembly_dll_path);
     if (data_dir) snprintf(g_data_dir, sizeof(g_data_dir), "%s", data_dir);
+#ifdef __ANDROID__
+    s1_install_crash_handlers(g_gameassembly_path, 1);
+#endif
     S1_LOG("Configured paths: dll='%s' data='%s'", g_gameassembly_path, g_data_dir);
     pthread_mutex_unlock(&g_init_lock);
 }
@@ -622,6 +880,10 @@ static S1Runtime *ensure_runtime(void) {
             int rc = s1_call_win64(g_rt, ep, base, 1, 0, 0, &rax, &steps);
             S1_LOG("Bootstrapped GameAssembly.dll DllMain (0x%llx): rc=%d rax=0x%llx steps=%llu",
                    (unsigned long long)ep, rc, (unsigned long long)rax, (unsigned long long)steps);
+#ifdef __ANDROID__
+            /* Re-verify crash handlers after libunity.so init so our handler sits atop Unity's */
+            s1_install_crash_handlers(g_gameassembly_path, 0);
+#endif
         }
     }
     pthread_mutex_unlock(&g_init_lock);
@@ -645,6 +907,7 @@ uint64_t s1_il2cpp_trampoline(
         rt = ensure_runtime();
         if (!rt) return 0;
     }
+    t_last_il2cpp_sym = sym;
 
     /* Ultra-hot O(1) native fast paths using dynamically resolved PE export VAs:
      * Bypasses ~45 strcmp() calls + Win64 CPU context setup/teardown on the hottest per-frame
@@ -1016,6 +1279,7 @@ uint64_t s1_il2cpp_trampoline_dyn(
         rt = ensure_runtime();
         if (!rt) return 0;
     }
+    t_last_il2cpp_sym = sym;
     uintptr_t h = (((uintptr_t)sym >> 3) * UINT64_C(2654435761)) & (S1_EXP_CACHE_SIZE - 1u);
     uint64_t va = 0;
     for (uint32_t probe = 0; probe < 16; ++probe) {

@@ -1,6 +1,8 @@
 package com.schedule1.recomp;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -389,7 +391,9 @@ public class LauncherActivity extends Activity {
     private static String probeGpuLabel() {
         try {
             String g = Schedule1Bridge.nativeGetGpuSummary();
-            if (g != null && !g.trim().isEmpty()) return g.trim();
+            if (g != null && !g.trim().isEmpty() && !"unknown".equalsIgnoreCase(g.trim())) {
+                return g.trim();
+            }
         } catch (Throwable ignored) {}
         try {
             File f = new File("/sys/class/kgsl/kgsl-3d0/gpu_model");
@@ -404,9 +408,117 @@ public class LauncherActivity extends Activity {
         return (soc != null && !soc.isEmpty()) ? (Build.HARDWARE + " (" + soc + ")") : Build.HARDWARE;
     }
 
+    private static String exitReasonName(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_EXIT_SELF: return "EXIT_SELF";
+            case ApplicationExitInfo.REASON_SIGNALED: return "SIGNALED";
+            case ApplicationExitInfo.REASON_LOW_MEMORY: return "LOW_MEMORY";
+            case ApplicationExitInfo.REASON_CRASH: return "CRASH_JAVA";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE: return "CRASH_NATIVE";
+            case ApplicationExitInfo.REASON_ANR: return "ANR";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE: return "INIT_FAILURE";
+            case ApplicationExitInfo.REASON_PERMISSION_CHANGE: return "PERMISSION_CHANGE";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE: return "EXCESSIVE_RESOURCE";
+            case ApplicationExitInfo.REASON_USER_REQUESTED: return "USER_REQUESTED";
+            case ApplicationExitInfo.REASON_USER_STOPPED: return "USER_STOPPED";
+            case ApplicationExitInfo.REASON_DEPENDENCY_DIED: return "DEPENDENCY_DIED";
+            case ApplicationExitInfo.REASON_OTHER: return "OTHER";
+            default: return "REASON_" + reason;
+        }
+    }
+
+    private void appendRecentExitReasons(StringBuilder sb, boolean fullForExport) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            List<ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(getPackageName(), 0, 5);
+            if (exits == null || exits.isEmpty()) return;
+            sb.append("--- Recent Process Exit Reasons (ApplicationExitInfo) ---\n");
+            java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+            int tracesDumped = 0;
+            for (ApplicationExitInfo ei : exits) {
+                sb.append("[").append(df.format(new java.util.Date(ei.getTimestamp()))).append("] ")
+                  .append(ei.getProcessName()).append(" (pid=").append(ei.getPid()).append(") ")
+                  .append("reason=").append(exitReasonName(ei.getReason()))
+                  .append(" status=").append(ei.getStatus())
+                  .append(" pss=").append(ei.getPss() / 1024).append("MB")
+                  .append(" rss=").append(ei.getRss() / 1024).append("MB");
+                String desc = ei.getDescription();
+                if (desc != null && !desc.isEmpty()) {
+                    sb.append(" desc=").append(desc);
+                }
+                sb.append('\n');
+                if (tracesDumped < (fullForExport ? 2 : 1)) {
+                    try (InputStream is = ei.getTraceInputStream()) {
+                        if (is != null) {
+                            byte[] raw = new byte[131072];
+                            int total = 0;
+                            while (total < raw.length) {
+                                int r = is.read(raw, total, raw.length - total);
+                                if (r <= 0) break;
+                                total += r;
+                            }
+                            if (total > 0) {
+                                tracesDumped++;
+                                int nonPrint = 0;
+                                int checkLen = Math.min(total, 512);
+                                for (int i = 0; i < checkLen; i++) {
+                                    int c = raw[i] & 0xFF;
+                                    if (c < 0x09 || (c > 0x0D && c < 0x20) || c >= 0x7F) nonPrint++;
+                                }
+                                if (nonPrint * 20 <= checkLen) {
+                                    // Plain UTF-8 text trace (e.g. ANR / text tombstone)
+                                    String txt = new String(raw, 0, total, StandardCharsets.UTF_8);
+                                    String[] lines = txt.split("\n");
+                                    int limit = Math.min(lines.length, fullForExport ? 120 : 50);
+                                    for (int i = 0; i < limit; i++) {
+                                        sb.append("  ").append(lines[i]).append('\n');
+                                    }
+                                } else {
+                                    // Android 12-16 binary Tombstone protobuf: extract readable crash/frame strings
+                                    sb.append("  [Tombstone protobuf summary (").append(total).append(" B)]:\n");
+                                    StringBuilder tok = new StringBuilder();
+                                    int emitted = 0;
+                                    int maxTokens = fullForExport ? 120 : 50;
+                                    String prev = "";
+                                    for (int i = 0; i < total && emitted < maxTokens; i++) {
+                                        int c = raw[i] & 0xFF;
+                                        if (c >= 0x20 && c < 0x7F) {
+                                            tok.append((char) c);
+                                        } else {
+                                            if (tok.length() >= 5) {
+                                                String s = tok.toString().trim();
+                                                boolean interesting = s.contains(".so") || s.contains("SIG") ||
+                                                    s.contains("signal") || s.contains("abort") || s.contains("Abort") ||
+                                                    s.contains("fault") || s.contains("Vulkan") || s.contains("vulkan") ||
+                                                    s.contains("mali") || s.contains("Mali") || s.contains("adreno") ||
+                                                    s.contains("Unity") || s.contains("unity") || s.contains("il2cpp") ||
+                                                    s.contains("::") || s.contains("Schedule") || s.contains("schedule1") ||
+                                                    s.contains("libc") || s.contains("Vk") || s.contains("Render") ||
+                                                    s.contains("Gfx") || s.contains("Thread") || s.contains("Error");
+                                                if (interesting && !s.equals(prev)) {
+                                                    sb.append("    ").append(s).append('\n');
+                                                    prev = s;
+                                                    emitted++;
+                                                }
+                                            }
+                                            tok.setLength(0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+            sb.append('\n');
+        } catch (Throwable ignored) {}
+    }
+
     private String buildDiagnosticLog(boolean fullForExport) {
         VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
-        String verName = "0.4.6-lazy";
+        String verName = "0.4.7-lazy";
         try {
             verName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}
@@ -426,7 +538,9 @@ public class LauncherActivity extends Activity {
         if (logView.getVisibility() == View.VISIBLE && logView.getText().length() > 0) {
             sb.append(logView.getText()).append("\n\n");
         }
+        appendRecentExitReasons(sb, fullForExport);
         File[] extraLogs = new File[] {
+            new File(gameRootDir, "crash.log"),
             new File(gameRootDir, "runtime.log"),
             new File(getGameDataDir(), "Player.log")
         };
@@ -449,8 +563,9 @@ public class LauncherActivity extends Activity {
         }
         try {
             Process p = Runtime.getRuntime().exec(new String[]{
-                "logcat", "-d", "-t", fullForExport ? "500" : "250", "-s",
-                "ScheduleI-Recomp:V", "Unity:V", "AndroidRuntime:E", "DEBUG:V", "libc:V"
+                "logcat", "-b", "main", "-b", "crash", "-d", "-t", fullForExport ? "600" : "250", "-s",
+                "ScheduleI-Recomp:V", "Unity:V", "AndroidRuntime:E", "DEBUG:V", "libc:V",
+                "tombstoned:V", "Vulkan:V", "mali:V", "AdrenoVK:W"
             });
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
                 sb.append("--- logcat ---\n");

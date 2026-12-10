@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.7 — Native Crash Backtrace & Android 11–16 Exit Diagnostics + Mali/Non-Adreno GPU Detection (2026-12-10)
+- **Native Crash Backtrace Capture (`crash.log`) for Silent `:game` Exits (#2, #4)**:
+  - Installed an async-signal-safe `SA_SIGINFO | SA_ONSTACK` signal handler (`SIGSEGV`/`SIGABRT`/`SIGBUS`/`SIGILL`/`SIGFPE`/`SIGTRAP`) in `runtime/s1_il2cpp_so.c` that writes exact signal, fault address, ARM64 registers (`PC`/`LR`/`SP`/`FP`/`X0-X3`), `dladdr()` library+symbol offsets, `_Unwind_Backtrace` stack frames, and last thread `il2cpp_*` / iCall breadcrumbs to `crash.log` (while chaining cleanly to `libsigchain`/Unity/Android tombstoned).
+- **Android 11–16 `ApplicationExitInfo` + `-b crash` Log Capture in `Export Log (GitHub)`**:
+  - `LauncherActivity.java` now includes `ActivityManager.getHistoricalProcessExitReasons` (with human-readable exit reasons, PSS/RSS memory, and plain-text / binary Tombstone protobuf backtrace extraction), prepends `crash.log`, and queries `logcat -b main -b crash` (`tombstoned`, `Vulkan`, `mali`, `AdrenoVK`).
+- **Accurate Non-Adreno / Mali GPU Detection**:
+  - `s1_vk_gpu_summary()` (`runtime/s1_vk_driver.cpp`) now lazily probes `libvulkan.so` (`VkPhysicalDeviceProperties.deviceName`) even in the launcher process so Mali/Immortalis/Xclipse GPUs show their real GPU model instead of `GPU: unknown`.
+- **Version Bump**: `versionCode=8`, `versionName=0.4.7-lazy`.
+
 ## 0.4.6 — Version-Independent URP Forward Lighting Fix & Controller R2 Trigger Fix (2026-12-10)
 - **Fixed Severe Red/Black Lighting Glitches on Newer Steam Builds (#6)**:
   - Replaced hardcoded `m_PathID` checks in `repacker/src/s1_obb_builder.cpp` (`globalgamemanagers.assets`) with version-independent `MonoBehaviour` `m_Name` matching (`Deferred Renderer` → Forward `0` + clear `PostProcessData`, `URP_0Low/1Med/2High/3Ultra`, and `ScriptableRendererFeature` toggles: `ScreenSpaceAmbientOcclusion`, `Beautify`, `GodRaysRenderFeature`, `VFXRainFeature`, `DecalRendererFeature`, `GrabScreenFeature`, `Liquid Volume Depth PrePass`).
