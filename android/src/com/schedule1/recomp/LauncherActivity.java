@@ -518,7 +518,7 @@ public class LauncherActivity extends Activity {
 
     private String buildDiagnosticLog(boolean fullForExport) {
         VulkanDriverManager.Config vkCfg = VulkanDriverManager.load(this, PREFS_NAME);
-        String verName = "0.4.9-lazy";
+        String verName = "0.4.10-lazy";
         try {
             verName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable ignored) {}

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.schedule1.recomp"
-    android:versionCode="10"
-    android:versionName="0.4.9-lazy">
+    android:versionCode="13"
+    android:versionName="0.4.10-lazy">
 
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
 
