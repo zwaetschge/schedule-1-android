@@ -1451,6 +1451,45 @@ public class LauncherActivity extends Activity {
         return ggm.isFile() && ggm.length() > 0 && ga.isFile() && ga.length() > 0;
     }
 
+    private void importSaveSlot(Uri tree, String id, File stage) throws Exception {
+        String slot = null;
+        Uri doc = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+        try (Cursor c = getContentResolver().query(doc,
+                new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) slot = c.getString(0);
+        }
+        File external = getExternalFilesDir(null);
+        if (external == null || slot == null || !slot.matches("SaveGame_[1-5]"))
+            throw new java.io.IOException(getString(R.string.save_invalid));
+        File profile = SaveSlot.profile(new File(external, "Saves"));
+        if (profile == null) throw new java.io.IOException(getString(R.string.save_profile));
+        final String slotName = slot;
+        long now = System.nanoTime();
+        copySafTreeRecursive(tree, id, stage, false, new byte[65536], new long[]{0, now, now});
+        for (String name : new String[]{"Game.json", "Metadata.json", "Money.json"}) {
+            File file = new File(stage, name);
+            if (!file.isFile() || file.length() == 0 || file.length() > 4194304)
+                throw new java.io.IOException(getString(R.string.save_invalid));
+            try {
+                new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(file.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8));
+            } catch (org.json.JSONException e) {
+                throw new java.io.IOException(getString(R.string.save_invalid));
+            }
+        }
+        if (!new File(stage, "Players").isDirectory())
+            throw new java.io.IOException(getString(R.string.save_invalid));
+        try {
+            SaveSlot.install(stage, profile, slotName);
+        } catch (java.nio.file.FileAlreadyExistsException e) {
+            throw new java.io.IOException(getString(R.string.save_exists, slot));
+        }
+        runOnUiThread(() -> {
+            setBusy(false);
+            hideProgress(getString(R.string.save_done, slotName));
+        });
+    }
+
     private void importSteamFolderAsync(Uri treeUri) {
         setBusy(true);
         showProgress(getString(R.string.progress_import_folder_scanning), 0, true);
@@ -1462,6 +1501,10 @@ public class LauncherActivity extends Activity {
                 stageDir.mkdirs();
 
                 String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                if (findChildDocumentId(treeUri, rootDocId, "Game.json") != null) {
+                    importSaveSlot(treeUri, rootDocId, stageDir);
+                    return;
+                }
                 String gameDirId = rootDocId;
                 String dataDirId = findChildDocumentId(treeUri, rootDocId, "Schedule I_Data");
 
@@ -1540,12 +1583,12 @@ public class LauncherActivity extends Activity {
             DocumentsContract.Document.COLUMN_MIME_TYPE
         };
         try (Cursor c = getContentResolver().query(childrenUri, proj, null, null, null)) {
-            if (c == null) return;
+            if (c == null) throw new java.io.IOException(getString(R.string.progress_import_folder_missing));
             while (c.moveToNext()) {
                 String id = c.getString(0);
                 String name = c.getString(1);
                 String mime = c.getString(2);
-                if (name == null || name.isEmpty() || name.contains("..")) continue;
+                if (name == null || name.isEmpty() || name.equals(".") || name.contains("/") || name.contains("..")) continue;
                 boolean isDir = DocumentsContract.Document.MIME_TYPE_DIR.equals(mime);
                 if (isDir) {
                     if (skipPlugins && name.equalsIgnoreCase("Plugins")) continue;

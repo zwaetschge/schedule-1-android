@@ -52,7 +52,11 @@
     <string name="mp_scan_error">Lobby scan failed: %1$s</string>
 
     <string name="btn_play">Play Schedule I (Vulkan)</string>
-    <string name="btn_import_folder">Import Steam Game Folder ("Schedule I")</string>
+    <string name="btn_import_folder">Import Steam folder or SaveGame_1–5</string>
+    <string name="save_invalid">Select a complete SaveGame_1–5 folder with valid game and player data.</string>
+    <string name="save_profile">Import requires one Android save profile. If none exists, create a save in another slot first.</string>
+    <string name="save_exists">%1$s already exists. Nothing was overwritten.</string>
+    <string name="save_done">Imported %1$s. Open Load Game to select it.</string>
     <string name="btn_import_zip_obb">Import Steam ZIP or OBB (.zip / .obb)</string>
     <string name="btn_selftest">Run ARM64 Lazy JIT Self-Test</string>
     <string name="btn_clear_cache">Clear JIT Cache</string>

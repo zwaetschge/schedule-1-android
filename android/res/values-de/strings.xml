@@ -52,7 +52,11 @@
     <string name="mp_scan_error">Lobby-Suche fehlgeschlagen: %1$s</string>
 
     <string name="btn_play">Schedule I starten (Vulkan)</string>
-    <string name="btn_import_folder">Steam-Spieleordner öffnen („Schedule I“)</string>
+    <string name="btn_import_folder">Steam-Ordner oder SaveGame_1–5 importieren</string>
+    <string name="save_invalid">Wähle einen vollständigen Ordner SaveGame_1–5 mit gültigen Spiel- und Spielerdaten.</string>
+    <string name="save_profile">Der Import erfordert genau ein Android-Spielprofil. Falls noch keines existiert, speichere zuerst in einem anderen Slot.</string>
+    <string name="save_exists">%1$s existiert bereits. Es wurde nichts überschrieben.</string>
+    <string name="save_done">%1$s importiert. Wähle ihn unter „Spiel laden“ aus.</string>
     <string name="btn_import_zip_obb">Steam-ZIP oder OBB öffnen (.zip / .obb)</string>
     <string name="btn_selftest">ARM64 Lazy-JIT-Selbsttest starten</string>
     <string name="btn_clear_cache">JIT-Cache leeren</string>
