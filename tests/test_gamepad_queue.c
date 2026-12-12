@@ -22,4 +22,13 @@ int main(void) {
     assert(!s1_gp_pop(&q, 2.02, &out));
     assert(s1_gp_pop(&q, 2.06, &out) && !out.buttons && out.left_trigger == 190);
     assert(!s1_gp_pop(&q, 3, &out));
+
+    // A queued Y must not activate a dialog on returning from Home.
+    s1_gp_push(&q, (S1XInputState){.buttons=0x8000});
+    s1_gp_reset(&q, 1);
+    s1_gp_reset(&q, 1); // window focus loss followed by onPause
+    assert(s1_gp_pop(&q, 3.01, &out) && !s1_gp_keys(out));
+    assert(!s1_gp_pop(&q, 3.02, &out));
+    s1_gp_reset(&q, 0);
+    assert(!s1_gp_pop(&q, 4, &out));
 }

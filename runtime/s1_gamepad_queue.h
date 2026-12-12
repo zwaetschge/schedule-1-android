@@ -35,6 +35,12 @@ static inline void s1_gp_push(S1GamepadQueue *q, S1XInputState next) {
     q->events[q->tail++ % S1_GP_QUEUE_CAP] = next;
 }
 
+// Focus loss cancels pending input. Never introduce a pad into a touch-only session.
+static inline void s1_gp_reset(S1GamepadQueue *q, int connected) {
+    *q = (S1GamepadQueue){0};
+    if (connected) s1_gp_push(q, (S1XInputState){0});
+}
+
 static inline int s1_gp_pop(S1GamepadQueue *q, double now, S1XInputState *out) {
     if (q->head == q->tail) return 0;
     S1XInputState next = q->events[q->head % S1_GP_QUEUE_CAP];

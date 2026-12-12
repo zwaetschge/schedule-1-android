@@ -450,6 +450,13 @@ static void s1_gamepad_pump_main_thread(S1Runtime *rt, uint64_t invoke_guest_fn)
             ev.state_format = 0x58494E50u; /* 'XINP' */
             ev.state = st;
             g_fn_queue_input_event(&ev);
+            static int last_y, y_logs;
+            int y = (st.buttons & 0x8000) != 0;
+            if (y != last_y && y_logs < 16) {
+                ++y_logs;
+                S1_LOG("[gamepad] XINP Y queued down=%d", y);
+            }
+            last_y = y;
             if (g_gp_log_events < 25) {
                 g_gp_log_events++;
                 S1_LOG("[gamepad] Queued XINP StateEvent #%d dev=%d t=%.3f btn=0x%04x lt=%u rt=%u lx=%d ly=%d rx=%d ry=%d",
@@ -1278,6 +1285,17 @@ Java_com_schedule1_recomp_Schedule1Bridge_nativeConfigure(
     s1_set_paths(dll, data);
     if (dll) (*env)->ReleaseStringUTFChars(env, j_dll, dll);
     if (data) (*env)->ReleaseStringUTFChars(env, j_data, data);
+}
+
+JNIEXPORT void JNICALL
+Java_com_schedule1_recomp_Schedule1Bridge_nativeResetGamepad(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    pthread_mutex_lock(&g_gp_lock);
+    s1_gp_reset(&g_gp_queue, g_gp_connected);
+    g_gp_state = (S1XInputState){0};
+    g_gp_dirty = g_gp_connected;
+    pthread_mutex_unlock(&g_gp_lock);
 }
 
 JNIEXPORT void JNICALL

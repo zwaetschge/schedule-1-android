@@ -227,7 +227,7 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
     private int gpLTAxis = 0, gpRTAxis = 0;
     private int gpLX = 0, gpLY = 0, gpRX = 0, gpRY = 0;
     private boolean gpHatActive = false;
-    private int gpKeyLogs = 0;
+    private int gpKeyLogs = 0, gpYLogs = 0;
 
     private static boolean isGamepadEvent(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
@@ -267,16 +267,20 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         gpLTKey = gpRTKey = gpLTAxis = gpRTAxis = 0;
         gpLX = gpLY = gpRX = gpRY = 0;
         gpHatActive = false;
-        pushGamepadState();
+        Schedule1Bridge.nativeResetGamepad();
     }
 
     private void detectInitialGamepad() {
         try {
             for (int id : InputDevice.getDeviceIds()) {
-                if (id < 0) continue;
+                if (id <= 0) continue;
                 InputDevice dev = InputDevice.getDevice(id);
                 if (dev != null && ((dev.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                         || (dev.getSources() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)) {
+                    // Source flags alone also match some built-in sensors.
+                    boolean[] face = dev.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B);
+                    if (!face[0] || !face[1] || dev.getMotionRange(MotionEvent.AXIS_X) == null
+                            || dev.getMotionRange(MotionEvent.AXIS_Y) == null) continue;
                     Log.i(TAG, "Detected Android gamepad at startup: id=" + id + " name='" + dev.getName() + "'");
                     pushGamepadState();
                     return;
@@ -337,7 +341,8 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
                     if (event.getRepeatCount() == 0) {
                         if (down) gpButtons |= bit;
                         else gpButtons &= ~bit;
-                        if (gpKeyLogs < 8) {
+                        if (gpKeyLogs < 8 || (kc == KeyEvent.KEYCODE_BUTTON_Y && gpYLogs < 16)) {
+                            if (kc == KeyEvent.KEYCODE_BUTTON_Y) gpYLogs++;
                             gpKeyLogs++;
                             Log.i(TAG, "[gamepad] Java key kc=" + kc + " down=" + down + " btn=0x" + Integer.toHexString(gpButtons));
                         }
@@ -447,6 +452,13 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         detectInitialGamepad();
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) resetGamepadState();
+        Log.i(TAG, "[input] window focus=" + hasFocus);
     }
 
     @Override
