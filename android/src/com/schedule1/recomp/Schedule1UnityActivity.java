@@ -143,6 +143,26 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         }
     }
 
+    // Unity asks the Activity for its expansion directory. Keep the launcher
+    // and player on the same volume and prefer existing internal installations.
+    private static File expansionDir(Context ctx) {
+        File[] dirs = ctx.getObbDirs();
+        String suffix = "." + ctx.getPackageName() + ".obb";
+        for (File dir : dirs) {
+            if (dir == null) continue;
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File file : files) {
+                String name = file.getName();
+                if (name.startsWith("main.") && name.endsWith(suffix)
+                        && file.isFile() && file.length() > (100L << 20)) return dir;
+            }
+        }
+        return ctx.getApplicationContext().getObbDir();
+    }
+
+    @Override public File getObbDir() { return expansionDir(this); }
+
     /**
      * Returns the expected Unity OBB path for the current APK versionCode
      * (main.<versionCode>.<pkg>.obb) and atomically migrates any existing
@@ -155,7 +175,7 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
             android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
             vc = pi.getLongVersionCode();
         } catch (Throwable ignored) {}
-        File obbDir = ctx.getObbDir();
+        File obbDir = expansionDir(ctx);
         if (obbDir != null && !obbDir.exists()) obbDir.mkdirs();
         String pkg = ctx.getPackageName();
         File target = new File(obbDir, "main." + vc + "." + pkg + ".obb");
