@@ -326,15 +326,7 @@ static uint8_t g_boxed_false[32] = {0};
  * so we capture Android's physical gamepad (e.g. AYN Odin 3 Xbox Wireless Controller) in
  * Schedule1UnityActivity and inject a standard XInputControllerWindows device + 'XINP' StateEvents
  * directly into Unity's NativeInputSystem on the Unity main thread. */
-typedef struct __attribute__((packed)) {
-    uint16_t buttons;
-    uint8_t  left_trigger;
-    uint8_t  right_trigger;
-    int16_t  left_stick_x;
-    int16_t  left_stick_y;
-    int16_t  right_stick_x;
-    int16_t  right_stick_y;
-} S1XInputState; /* 12 bytes */
+#include "s1_gamepad_queue.h"
 
 typedef struct __attribute__((packed)) {
     uint32_t      type;          /* FourCC('S','T','A','T') = 0x53544154 */
@@ -346,20 +338,15 @@ typedef struct __attribute__((packed)) {
     S1XInputState state;
 } S1XInputStateEvent; /* 36 bytes */
 
-#define S1_GP_QUEUE_CAP 32
 static pthread_mutex_t g_gp_lock = PTHREAD_MUTEX_INITIALIZER;
 static S1XInputState g_gp_state = {0};
-static S1XInputState g_gp_queue[S1_GP_QUEUE_CAP];
-static uint32_t g_gp_q_head = 0;
-static uint32_t g_gp_q_tail = 0;
+static S1GamepadQueue g_gp_queue;
 static volatile int g_gp_connected = 0;
 static volatile int g_gp_dirty = 0;
 static volatile int g_gp_input_sys_ready = 0;
 static int g_gp_discovered = 0;
 static int g_gp_device_id = 0;
 static int g_gp_log_events = 0;
-static double g_gp_last_btn_time = -1.0;
-static uint16_t g_gp_last_sent_buttons = 0;
 static pthread_t g_gp_main_thread;
 static int g_gp_has_main_thread = 0;
 static __thread int g_gp_in_pump = 0;
@@ -442,24 +429,9 @@ static void s1_gamepad_pump_main_thread(S1Runtime *rt, uint64_t invoke_guest_fn)
         S1XInputState st;
         int have_ev = 0;
         pthread_mutex_lock(&g_gp_lock);
-        if (g_gp_q_head != g_gp_q_tail) {
-            S1XInputState peek = g_gp_queue[g_gp_q_head & (S1_GP_QUEUE_CAP - 1)];
-            /* If this is an immediate button release right after a press (<40ms), hold the
-             * pressed state for at least 1 full frame (~40ms) so 30fps menus & polled input see it! */
-            if (peek.buttons != g_gp_last_sent_buttons &&
-                g_gp_last_sent_buttons != 0 &&
-                g_gp_last_btn_time >= 0.0 &&
-                (now - g_gp_last_btn_time) < 0.045) {
-                pthread_mutex_unlock(&g_gp_lock);
-                g_gp_in_pump = 0;
-                return;
-            }
-            st = peek;
-            g_gp_q_head++;
-            have_ev = 1;
-            if (g_gp_q_head == g_gp_q_tail) {
-                g_gp_dirty = 0;
-            }
+        if (g_gp_queue.head != g_gp_queue.tail) {
+            have_ev = s1_gp_pop(&g_gp_queue, now, &st);
+            if (g_gp_queue.head == g_gp_queue.tail) g_gp_dirty = 0;
         } else if (g_gp_dirty) {
             st = g_gp_state;
             g_gp_dirty = 0;
@@ -468,10 +440,6 @@ static void s1_gamepad_pump_main_thread(S1Runtime *rt, uint64_t invoke_guest_fn)
         pthread_mutex_unlock(&g_gp_lock);
 
         if (have_ev) {
-            if (st.buttons != g_gp_last_sent_buttons) {
-                g_gp_last_sent_buttons = st.buttons;
-                g_gp_last_btn_time = now;
-            }
             S1XInputStateEvent ev;
             memset(&ev, 0, sizeof(ev));
             ev.type = 0x53544154u;         /* 'STAT' */
@@ -1329,19 +1297,7 @@ Java_com_schedule1_recomp_Schedule1Bridge_nativeUpdateGamepad(
     next.right_stick_y = (int16_t)right_stick_y;
 
     pthread_mutex_lock(&g_gp_lock);
-    uint32_t pending = g_gp_q_tail - g_gp_q_head;
-    /* Coalesce pure analog motion into the tail slot when buttons did not change;
-     * ALWAYS append distinct button/D-pad transitions so quick taps are never dropped! */
-    if (pending > 0 &&
-        g_gp_queue[(g_gp_q_tail - 1) & (S1_GP_QUEUE_CAP - 1)].buttons == next.buttons) {
-        g_gp_queue[(g_gp_q_tail - 1) & (S1_GP_QUEUE_CAP - 1)] = next;
-    } else {
-        if (pending >= S1_GP_QUEUE_CAP) {
-            g_gp_q_head++;
-        }
-        g_gp_queue[g_gp_q_tail & (S1_GP_QUEUE_CAP - 1)] = next;
-        g_gp_q_tail++;
-    }
+    s1_gp_push(&g_gp_queue, next);
     g_gp_state = next;
     g_gp_connected = 1;
     g_gp_dirty = 1;
