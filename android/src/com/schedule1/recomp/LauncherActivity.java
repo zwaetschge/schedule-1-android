@@ -1477,7 +1477,7 @@ public class LauncherActivity extends Activity {
                 throw new java.io.IOException(getString(R.string.save_invalid));
             }
         }
-        if (!new File(stage, "Players").isDirectory())
+        if (!SaveSlot.hasPlayerData(stage))
             throw new java.io.IOException(getString(R.string.save_invalid));
         try {
             SaveSlot.install(stage, profile, slotName);

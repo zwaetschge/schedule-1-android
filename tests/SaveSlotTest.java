@@ -13,14 +13,23 @@ public class SaveSlotTest {
         assert profile.equals(SaveSlot.profile(saves));
         File stage = new File(saves, "stage");
         new File(stage, "Players").mkdirs();
-        new File(stage, "Players/test").createNewFile();
+        assert !SaveSlot.hasPlayerData(stage);
+        File player = new File(stage, "Players/Player_0/Player.json");
+        assert player.getParentFile().mkdir();
+        assert player.createNewFile();
+        assert !SaveSlot.hasPlayerData(stage);
+        Files.write(player.toPath(), new byte[]{123, 125});
+        assert SaveSlot.hasPlayerData(stage);
+        File mod = new File(stage, "mod.data");
+        Files.write(mod.toPath(), new byte[]{42});
         SaveSlot.install(stage, profile, "SaveGame_1");
         stage.mkdir();
         try {
             SaveSlot.install(stage, profile, "SaveGame_1");
             throw new AssertionError();
         } catch (FileAlreadyExistsException expected) {}
-        assert new File(profile, "SaveGame_1/Players/test").isFile();
+        assert SaveSlot.hasPlayerData(new File(profile, "SaveGame_1"));
+        assert Files.readAllBytes(new File(profile, "SaveGame_1/mod.data").toPath())[0] == 42;
         File numeric = new File(saves, "76561198000000000");
         numeric.mkdir();
         assert SaveSlot.profile(saves) == null;

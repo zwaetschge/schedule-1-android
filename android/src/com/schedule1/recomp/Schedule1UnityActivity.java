@@ -11,7 +11,6 @@ import com.unity3d.player.UnityPlayerActivity;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.Enumeration;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -34,16 +33,10 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
         File dataDir = new File(gameRootDir, "Schedule I_Data");
         File gaOut = new File(gameRootDir, "GameAssembly.dll");
         File metaOut = new File(dataDir, "il2cpp_data/Metadata/global-metadata.dat");
-        File saSentinel = new File(dataDir, "StreamingAssets/DefaultSave/Time.json");
 
         boolean needGa = !gaOut.exists() || gaOut.length() == 0;
         boolean needMeta = !metaOut.exists() || metaOut.length() == 0;
-        boolean needSa = !saSentinel.exists() || saSentinel.length() == 0;
-        if (!needGa && !needMeta && !needSa) return true;
-
-        final String saPrefix = "assets/bin/Data/StreamingAssets/";
         byte[] buf = new byte[65536];
-        int saExtracted = 0;
         try (ZipFile zf = new ZipFile(obb)) {
             if (needGa) {
                 ZipEntry ze = zf.getEntry("schedule1_recomp/GameAssembly.dll");
@@ -60,20 +53,8 @@ public class Schedule1UnityActivity extends UnityPlayerActivity {
                     Log.i(TAG, "Extracted global-metadata.dat (" + metaOut.length() + " B) from OBB");
                 }
             }
-            if (needSa) {
-                Enumeration<? extends ZipEntry> en = zf.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry ze = en.nextElement();
-                    String name = ze.getName();
-                    if (!name.startsWith(saPrefix) || ze.isDirectory()) continue;
-                    String rel = name.substring(saPrefix.length());
-                    if (rel.isEmpty() || rel.contains("..")) continue;
-                    File out = new File(dataDir, "StreamingAssets/" + rel);
-                    extractEntry(zf, ze, out, buf);
-                    saExtracted++;
-                }
-                Log.i(TAG, "Extracted " + saExtracted + " StreamingAssets files from OBB");
-            }
+            int restored = StreamingAssets.restoreMissing(zf, new File(dataDir, "StreamingAssets"));
+            if (restored > 0) Log.i(TAG, "Restored " + restored + " missing StreamingAssets files");
             return gaOut.exists() && gaOut.length() > 0 && metaOut.exists() && metaOut.length() > 0;
         } catch (Throwable t) {
             Log.w(TAG, "Single-OBB runtime extraction failed: " + t);
